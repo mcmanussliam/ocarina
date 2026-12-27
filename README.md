@@ -1,6 +1,6 @@
 # Ocarina
 
-Learn the 12-hole ocarina, one tune at a time. There are nine short lessons and 35 songs, and a 3D ocarina shows every fingering. It can listen to you play, too.
+Learn the 12-hole ocarina, one tune at a time. There are nine short lessons and 47 songs, and a 3D ocarina shows every fingering. It can listen to you play, too.
 
 It's plain HTML, CSS and JavaScript, with no framework, no dependencies and no build step.
 

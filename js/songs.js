@@ -407,6 +407,92 @@ A2GF E2FG | AGFE D2de |
 f2ed ^c2de | A2B^c d2c_B |
 A2GF E3F | F6`,
   },
+  /* The twelve playable ocarina songs from The Legend of Zelda: Ocarina of Time (Koji Kondo, 1998).
+     The game's five buttons — A, C-down, C-right, C-left and C-up — are D, F, A, B and high D. */
+  {
+    id: 'lullaby',
+    title: 'Zelda’s Lullaby',
+    by: 'Koji Kondo, 1998',
+    bpm: 88,
+    tune: `B d A | B d A2`,
+  },
+  {
+    id: 'epona',
+    title: 'Epona’s Song',
+    by: 'Koji Kondo, 1998',
+    bpm: 112,
+    tune: `d B A | d B A2`,
+  },
+  {
+    id: 'saria',
+    title: 'Saria’s Song',
+    by: 'Koji Kondo, 1998',
+    bpm: 116,
+    tune: `F A B | F A B2`,
+  },
+  {
+    id: 'sunsong',
+    title: 'Sun’s Song',
+    by: 'Koji Kondo, 1998',
+    bpm: 92,
+    tune: `A F d | A F d2`,
+  },
+  {
+    id: 'time',
+    title: 'Song of Time',
+    by: 'Koji Kondo, 1998',
+    bpm: 96,
+    tune: `A D F | A D F2`,
+  },
+  {
+    id: 'storms',
+    title: 'Song of Storms',
+    by: 'Koji Kondo, 1998',
+    bpm: 116,
+    tune: `D F d | D F d2`,
+  },
+  {
+    id: 'forest',
+    title: 'Minuet of Forest',
+    by: 'Koji Kondo, 1998',
+    bpm: 108,
+    tune: `D d B | A B A2`,
+  },
+  {
+    id: 'bolero',
+    title: 'Bolero of Fire',
+    by: 'Koji Kondo, 1998',
+    bpm: 104,
+    tune: `F D F D | A F A F2`,
+  },
+  {
+    id: 'serenade',
+    title: 'Serenade of Water',
+    by: 'Koji Kondo, 1998',
+    bpm: 88,
+    tune: `D F A A B2`,
+  },
+  {
+    id: 'nocturne',
+    title: 'Nocturne of Shadow',
+    by: 'Koji Kondo, 1998',
+    bpm: 104,
+    tune: `B A A D | B A F2`,
+  },
+  {
+    id: 'requiem',
+    title: 'Requiem of Spirit',
+    by: 'Koji Kondo, 1998',
+    bpm: 96,
+    tune: `D F D | A F D2`,
+  },
+  {
+    id: 'prelude',
+    title: 'Prelude of Light',
+    by: 'Koji Kondo, 1998',
+    bpm: 108,
+    tune: `d A d A | B d2`,
+  },
 ];
 
 /* The course, in order. Each step is an address on this site. */
@@ -478,6 +564,23 @@ export const COURSE = [
       'song/jesu',
       'song/rag',
       'song/bourree',
+    ],
+  },
+  {
+    name: 'Ocarina of Time',
+    steps: [
+      'song/lullaby',
+      'song/epona',
+      'song/saria',
+      'song/sunsong',
+      'song/time',
+      'song/storms',
+      'song/forest',
+      'song/bolero',
+      'song/serenade',
+      'song/nocturne',
+      'song/requiem',
+      'song/prelude',
     ],
   },
 ];
