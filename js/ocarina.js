@@ -46,23 +46,6 @@
     );
   };
   OC.mini = (inst, midi) => OC.drawing(inst, OC.holes(inst, midi) || {});
-  /* A tune's outline, for list thumbnails. */
-  OC.shapeOf = (notes) => {
-    const ns = notes.slice(0, 9),
-      t0 = ns[0].t,
-      len = ns[ns.length - 1].t + ns[ns.length - 1].d - t0,
-      ms = ns.map((n) => n.m),
-      lo = Math.min(...ms),
-      hi = Math.max(...ms, lo + 4);
-    return `<svg viewBox="0 0 40 40" aria-hidden="true">${ns
-      .map((n) => {
-        const x = 6 + ((n.t - t0) / len) * 28,
-          w = Math.max(2.4, (n.d / len) * 28 - 1.4);
-        return `<rect x="${x.toFixed(1)}" y="${(28.5 - ((n.m - lo) / (hi - lo)) * 17).toFixed(1)}" width="${w.toFixed(1)}" height="3" rx="1.5"/>`;
-      })
-      .join('')}</svg>`;
-  };
-
   /* Calls made before the model has loaded are kept and replayed. */
   const q = {};
   let flat = null;

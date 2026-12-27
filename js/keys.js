@@ -69,8 +69,7 @@
 
   let seen = matchMedia('(hover: hover) and (pointer: fine)').matches;
   OC.keysOn = () => seen && !S().keysOff;
-  OC.keysMark = () => document.documentElement.classList.toggle('nokeys', !OC.keysOn());
-  OC.keysMark();
+  OC.keysMark = () => $$('.kb').forEach((x) => (x.hidden = !OC.keysOn()));
 
   const typing = (t) =>
     t.matches && t.matches('textarea,select,input:not([type=range]):not([type=checkbox])');
@@ -112,7 +111,7 @@
       return OC.help();
     }
     if (e.shiftKey && !e.repeat) {
-      const t = { KeyL: '#/', KeyS: '#/songs', KeyP: '#/play' }[e.code];
+      const t = { KeyL: '#/', KeyP: '#/play' }[e.code];
       if (t) {
         e.preventDefault();
         location.hash = t;
@@ -144,13 +143,12 @@
   document.addEventListener('click', (e) => {
     if (e.detail > 0 && e.pointerType !== '') {
       const b = e.target.closest && e.target.closest('#main button');
-      if (b && b === document.activeElement && !b.classList.contains('row')) b.blur();
+      if (b && b === document.activeElement) b.blur();
     }
   });
 
-  const K = (list) => list.map((k) => `<kbd>${esc(k)}</kbd>`).join('');
   const group = (t, rows) =>
-    `<div><h3>${t}</h3><dl>${rows.map(([k, d]) => `<div><dt>${K(k)}</dt><dd>${d}</dd></div>`).join('')}</dl></div>`;
+    `<div><h2>${t}</h2><dl>${rows.map(([k, d]) => `<div><dt>${esc(k.join(' '))}</dt><dd>${d}</dd></div>`).join('')}</dl></div>`;
   OC.FINGERS = [
     [['A', 'S', 'D', 'F'].map((_, i) => OC.keyOf[['L4', 'L3', 'L2', 'L1'][i]]), 'Left hand, little to index'],
     [['R1', 'R2', 'R3', 'R4'].map((x) => OC.keyOf[x]), 'Right hand, index to little'],
@@ -161,11 +159,10 @@
     const w = OC.view || {},
       fing = w.fingers !== false;
     OC.sheet(
-      `<h2>Keyboard shortcuts</h2><p>${fing ? 'Rest your fingers on the home row as you would on the ocarina. Each key is one finger.' : 'You can reach everything on this site without a mouse.'}</p><div class="keysgrid">${group(w.title || 'This page', w.help || [])}<div>${fing ? `<div class="kmap">${OC.keyMap()}</div>` : ''}${group(
+      `<h2>Keyboard shortcuts</h2><p>${fing ? 'Rest your fingers on the home row as you would on the ocarina. Each key is one finger.' : 'You can reach everything on this site without a mouse.'}</p><div class="help">${group(w.title || 'This page', w.help || [])}<div>${fing ? OC.keyMap() : ''}${group(
         'Everywhere',
         [
-          [['Shift', 'L'], 'Learn'],
-          [['Shift', 'S'], 'Songs'],
+          [['Shift', 'L'], 'Lessons and songs'],
           [['Shift', 'P'], 'Play'],
           [['M'], 'Microphone on or off'],
           [[','], 'Settings'],

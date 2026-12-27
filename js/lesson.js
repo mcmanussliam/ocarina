@@ -1,7 +1,7 @@
 /* Technique lessons. The ocarina is the page: tap its holes, hold it to blow, turn it over. */
 (function () {
   const OC = window.OC,
-    { $, $$, esc, i: ic } = OC;
+    { $, $$, esc } = OC;
   OC.openLesson = (id, given) => {
     const inst = OC.store.s.inst,
       L = given || OC.LESSONS[id],
@@ -14,7 +14,7 @@
       helped = 0;
     const t0 = performance.now();
     const v = OC.el(
-      `<section class="view split les" tabindex="-1" aria-label="${esc(L.t)}"><a class="back" href="#/" data-a="close" aria-label="Back">${ic('back')}<span>Back</span></a><div class="col"><div class="slot"></div></div><div class="side"><div class="steps" aria-hidden="true">${steps.map(() => '<i></i>').join('')}</div><div class="txt"></div><div class="acts"><button class="ib" data-a="back" aria-label="Previous step">${ic('back')}</button><button class="btn" data-a="next"><span></span><kbd>Enter</kbd></button><button class="btn alt" data-a="hear" aria-label="Hear it">${ic('hear')}<kbd>P</kbd></button><button class="ib" data-a="ear" aria-label="Listen to my ocarina">${ic('ear')}</button></div></div></section>`,
+      `<section class="view page one les" tabindex="-1" aria-label="${esc(L.t)}"><div class="slot"></div><div><div class="txt"></div><div class="acts"><button class="a go" data-a="next"></button><button class="a" data-a="back">Back</button><button class="a" data-a="hear">Hear it</button><button class="a" data-a="ear">Listen</button></div></div></section>`,
     );
     $('#main').append(v);
     OC.under();
@@ -41,7 +41,7 @@
             : th
               ? { e: 58, y: 0.12, f: Math.PI }
               : { e: 64, y: 0.1 * Math.sin(k * 2) };
-      return { w: 0.86, cy: 0.53, mat: s.k === 'say' ? 1 : 0, ...look };
+      return { w: 0.86, cy: 0.53, ...look };
     };
     function show() {
       cancelAnimationFrame(raf);
@@ -49,7 +49,6 @@
       st = { n: 0, held: 0, set: {}, ok: false };
       q('.txt').innerHTML =
         `${s.k === 'seq' ? `<div class="letters">${s.n.map((m) => `<i>${OC.name(m)}</i>`).join('')}</div>` : ''}<small>${esc(L.t)}, step ${k + 1} of ${steps.length}</small><h1>${esc(s.h)}</h1><p>${esc(s.p || '')}${s.k === 'find' && kb() ? ' Or press its letter.' : ''}</p>${s.k === 'long' ? '<div class="meter"><i></i></div>' : ''}<div class="say" role="status"></div>`;
-      $$('.steps i', v).forEach((x, j) => (x.className = j <= k ? 'y' : ''));
       OC.pose(pose(), {
         hole: (x, sweep) => tapHole(x, sweep),
         body: () => touch(),
@@ -110,9 +109,8 @@
       const s = S(),
         last = k === steps.length - 1,
         n = q('[data-a=next]');
-      $('span', n).textContent =
+      n.textContent =
         st.ok || s.k === 'say' ? (last ? 'Finish' : 'Next') : s.k === 'shape' ? 'Show me' : 'Skip';
-      n.className = st.ok || s.k === 'say' ? 'btn' : 'btn alt';
       q('[data-a=back]').hidden = !k || !!L.drill;
       q('[data-a=hear]').hidden = !(s.k === 'seq' || s.k === 'long');
       OC.micMark();
@@ -141,7 +139,6 @@
         OC.store.s.done[id] = 1;
         OC.store.save();
       }
-      const nx = !L.drill && OC.nextStop('L:' + id);
       close();
       if (L.drill) {
         const s = Math.round((performance.now() - t0) / 1000);
@@ -150,7 +147,6 @@
         OC.chime();
         OC.react('spin');
         setTimeout(() => OC.react('pop'), 400);
-        if (nx && OC.focusStop) OC.focusStop(nx);
       }
     }
     function hold() {
@@ -288,7 +284,6 @@
     };
     const act = (a) => {
       const s = S();
-      if (a === 'close') close();
       if (a === 'back' && k && !L.drill) {
         k--;
         show();
@@ -314,9 +309,8 @@
       }
     };
     v.addEventListener('click', (e) => {
-      const b = e.target.closest('button,a');
+      const b = e.target.closest('button');
       if (!b) return;
-      if (b.tagName === 'A') e.preventDefault();
       OC.audio();
       act(b.dataset.a);
     });

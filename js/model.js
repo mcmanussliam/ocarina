@@ -108,63 +108,6 @@ if (gl) {
     emissive: 0xffffff,
     emissiveIntensity: 0.12,
   });
-  /* the mat it floats above, and its shadow */
-  const tex = (w, h, f) => {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    f(c.getContext('2d'), w, h);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
-  };
-  const matTex = (bg, dot) =>
-    tex(1024, 1024, (g, w) => {
-      const c = w / 2;
-      g.fillStyle = bg;
-      g.beginPath();
-      g.arc(c, c, c - 4, 0, 7);
-      g.fill();
-      g.fillStyle = dot;
-      for (let x = -8; x < 9; x++)
-        for (let y = -8; y < 9; y++)
-          if (Math.hypot(x, y) < 7.6) {
-            g.beginPath();
-            g.arc(c + x * 58, c + y * 58, 2.6, 0, 7);
-            g.fill();
-          }
-    });
-  const disc = matTex('#1b1d1b', '#3d423d');
-  const mat = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.2, 4.2),
-    new THREE.MeshBasicMaterial({ map: disc, transparent: true, depthWrite: false }),
-  );
-  mat.rotation.x = -Math.PI / 2;
-  mat.position.y = -1.05;
-  mat.renderOrder = -2;
-  turn.add(mat);
-  const blob = new THREE.Mesh(
-    new THREE.PlaneGeometry(4.6, 3.5),
-    new THREE.MeshBasicMaterial({
-      map: tex(256, 256, (g, w) => {
-        const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-        r.addColorStop(0, 'rgba(0,0,0,.62)');
-        r.addColorStop(0.35, 'rgba(0,0,0,.40)');
-        r.addColorStop(0.7, 'rgba(0,0,0,.09)');
-        r.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = r;
-        g.fillRect(0, 0, w, w);
-      }),
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  blob.rotation.x = -Math.PI / 2;
-  blob.position.y = -1.04;
-  blob.renderOrder = -1;
-  turn.add(blob);
-
   const dome = (half) => {
     const d = new THREE.SphereGeometry(
       1,
@@ -270,18 +213,7 @@ if (gl) {
     }
     return (cache[t] = { grp, mesh, holes });
   }
-  /* sound rings on the floor, and discs that pop out when something goes well */
-  const waves = Array.from({ length: 6 }, () => {
-    const m = new THREE.Mesh(
-      new THREE.RingGeometry(0.988, 1, 128),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }),
-    );
-    m.rotation.x = -Math.PI / 2;
-    m.position.y = -1.03;
-    m.a = 9;
-    turn.add(m);
-    return m;
-  });
+  /* discs that pop out when something goes well */
   const discG = new THREE.CylinderGeometry(0.12, 0.12, 0.05, 28),
     discs = Array.from({ length: 22 }, (_, i) => {
       const m = new THREE.Mesh(discG, i % 3 ? white : plain);
@@ -301,7 +233,7 @@ if (gl) {
     opt = {},
     T = 0;
   /* the pose: camera height, turn, flip, width on screen, place on screen, float */
-  const P = { e: S(38), y: S(-0.5), f: S(0), w: S(0.86), cx: S(0.5), cy: S(0.4), mat: S(1), bob: S(1) },
+  const P = { e: S(38), y: S(-0.5), f: S(0), w: S(0.86), cx: S(0.5), cy: S(0.4), bob: S(1) },
     kick = { x: S(0, 210, 13), y: S(0, 170, 11), r: S(0, 120, 9), s: S(1, 240, 15) };
   const orbit = { y: 0, e: 0, v: 0, held: false };
   let base = {};
@@ -354,12 +286,6 @@ if (gl) {
       'XYZ',
     );
     air.scale.setScalar(kick.s.x);
-    mat.scale.setScalar(0.9 + 0.1 * P.mat.x);
-    mat.material.opacity = Math.max(0, Math.min(1, P.mat.x));
-    mat.visible = P.mat.x > 0.02;
-    const hgt = Math.max(0, air.position.y);
-    blob.material.opacity = Math.max(0, (0.72 - hgt * 0.5) * (0.35 + 0.65 * Math.min(1, P.mat.x + 0.3)));
-    blob.scale.setScalar(1 + hgt * 0.22);
   }
   function tick(now) {
     raf = 0;
@@ -413,13 +339,6 @@ if (gl) {
           h.puck.position.z = 0.05 + (still ? 0 : 0.05 * Math.sin(T * 1.05 + (id === 'LT' ? 1 : 3)));
         }
       }
-    for (const w of waves)
-      if (w.a < 1) {
-        w.a += dt * 0.85;
-        const e = 1 - Math.pow(1 - Math.min(1, w.a), 2);
-        w.scale.setScalar(1.2 + e * 1.5);
-        w.material.opacity = Math.pow(1 - w.a, 1.6) * 0.45;
-      } else w.material.opacity = 0;
     for (const d of discs)
       if (d.visible) {
         d.v.y -= 7.5 * dt;
@@ -499,7 +418,7 @@ if (gl) {
       .filter((id) => M.cur && M.cur.holes[id])
       .map((id) => {
         const el = document.createElement('span');
-        el.className = 'cap2' + (id[1] === 's' ? ' sm' : '');
+        el.className = 'cap' + (id[1] === 's' ? ' sm' : '');
         el.setAttribute('aria-hidden', 'true');
         el.textContent = OC.keyOf[id];
         tagBox.append(el);
@@ -537,7 +456,7 @@ if (gl) {
     wake();
   };
   M.pose = (p, o) => {
-    base = { e: 38, y: -0.5, f: 0, w: 0.86, cx: 0.5, cy: 0.4, mat: 1, bob: 1, ...p };
+    base = { e: 38, y: -0.5, f: 0, w: 0.86, cx: 0.5, cy: 0.4, bob: 1, ...p };
     for (const k in base) if (P[k]) P[k].t = base[k];
     if (o) {
       opt = o;
@@ -587,8 +506,6 @@ if (gl) {
   };
   M.sound = () => {
     if (still) return;
-    const w = waves.reduce((a, b) => (a.a > b.a ? a : b));
-    w.a = 0;
     kick.s.v += 0.5;
     kick.y.v += 0.55;
     wake();

@@ -1,7 +1,7 @@
 /* The song player. Learn waits for you; In time keeps the beat; By heart hides the answers. */
 (function () {
   const OC = window.OC,
-    { $, $$, esc, i: ic } = OC,
+    { $, $$, esc } = OC,
     S = () => OC.store.s;
   /* The tune as letters drifting past. The note you're on is huge; the rest shrink into the distance.
      Higher notes sit higher, and a line after a letter means hold it. */
@@ -119,25 +119,20 @@
       reps = 0;
     const speeds = S().speed;
     let speed = speeds[song.id] || 1;
-    const tool = (a, icon, label, key, x = '') =>
-      `<button class="tool" data-a="${a}" aria-label="${label}"${x}>${ic(icon)}<span class="l">${label}</span><kbd>${key}</kbd></button>`;
-    const v = OC.el(`<section class="view song" tabindex="-1" aria-label="${esc(song.t)}">
-      <div class="sub"><a class="back" href="#/songs" data-a="close" aria-label="Back">${ic('back')}<span>Back</span></a><div class="ttl"><h1>${esc(song.t)}</h1><span>${esc(song.by || '')}</span></div>
-        <div class="spd" role="group" aria-label="Speed"><kbd>-</kbd><button class="ib" data-a="slow" aria-label="Slower">${ic('minus')}</button><output></output><button class="ib" data-a="quick" aria-label="Faster">${ic('plus')}</button><kbd>=</kbd></div><button class="ib" data-a="more" aria-label="Practice options">${ic('more')}</button></div>
-      <div class="track" role="group" aria-label="Phrases">${arr.phrases.length > 1 ? arr.phrases.map(([a, b], k) => `<button data-ph="${k}" style="--n:${b - a}" aria-label="Phrase ${k + 1} of ${arr.phrases.length}"></button>`).join('') : ''}</div>
-      <div class="lane"></div><div class="words" aria-live="polite"><div class="how"></div><div class="nx"></div><div class="do"><button class="btn" data-a="main"><span></span><kbd>Enter</kbd></button><button class="btn alt" data-a="peek">Show this note<kbd>T</kbd></button></div></div><div class="slot"></div>
-      <div class="tools">${tool('hear', 'hear', 'Hear it', 'P')}<div class="modes" role="group" aria-label="How to practise">${[
-        ['step', 'Learn', 1],
-        ['flow', 'In time', 2],
-        ['heart', 'Memory', 3],
+    const act = (a, t, x = '') => `<button class="a" data-a="${a}"${x}>${t}</button>`;
+    const v = OC.el(`<section class="view page one song" tabindex="-1" aria-label="${esc(song.t)}">
+      <header><h1>${esc(song.t)}</h1><small>${esc(song.by || '')}</small><button class="pick" data-a="phrase"></button></header>
+      <div class="lane"></div>
+      <div class="words" aria-live="polite"><div class="how"></div><div class="nx"></div>${act('main', 'Start').replace('"a"', '"a go"')}${act('peek', 'Show this note')}</div>
+      <div class="slot"></div>
+      <div class="tools"><div class="acts" role="group" aria-label="How to practise">${[
+        ['step', 'Learn'],
+        ['flow', 'In time'],
+        ['heart', 'From memory'],
       ]
-        .map(
-          ([m, t, k]) =>
-            `<button class="tool" data-m="${m}"><span class="l">${t}</span><kbd>${k}</kbd></button>`,
-        )
-        .join(
-          '',
-        )}</div>${tool('loop', 'loop', 'Loop', 'R', ' aria-pressed="false"')}${tool('ear', 'ear', 'Listen', 'M', ' aria-pressed="false"')}</div></section>`);
+        .map(([m, t]) => `<button class="pick" data-m="${m}">${t}</button>`)
+        .join('')}</div>
+      <div class="acts">${act('hear', 'Hear it')}${act('loop', 'Loop')}${act('ear', 'Listen')}${act('more', 'Options')}</div></div></section>`);
     $('#main').append(v);
     const under = OC.under(),
       q = (s) => $(s, v) || $(s, under),
@@ -151,7 +146,6 @@
         w: 0.96,
         cx: 0.5 + 0.008 * Math.sin(k * 2.1),
         cy: 0.48,
-        mat: 0,
         bob: 0.7,
       }),
       onOca = { hole: (id, sweep) => finger(id, sweep), body: () => touch() };
@@ -167,15 +161,10 @@
     const slide = (x, smooth) => R.move(x, smooth || !run, N[Math.min(at, N.length - 1)].m);
 
     function marks() {
-      $$('.track button', v).forEach((b, k) => {
-        const [a, z] = arr.phrases[k],
-          cur = at >= a && at < z;
-        b.style.setProperty('--p', Math.max(0, Math.min(1, (at - a) / (z - a))));
-        if (cur) b.setAttribute('aria-current', 'true');
-        else b.removeAttribute('aria-current');
-        b.classList.toggle('lp', loop && range[0] === a && range[1] === z);
-      });
-      q('output').textContent = Math.round(speed * 100) + '%';
+      const b = q('[data-a=phrase]');
+      b.hidden = arr.phrases.length < 2 || mode === 'heart';
+      b.textContent = `${loop ? 'Looping phrase' : 'Phrase'} ${phNow() + 1} of ${arr.phrases.length}`;
+      b.setAttribute('aria-label', b.textContent + '. Go to the next one');
     }
     const say = (t, sub, bad) => {
       if (t != null) q('.how').textContent = t;
@@ -264,14 +253,12 @@
       const f = run && run.kind,
         mb = q('[data-a=main]');
       mb.hidden = mode !== 'flow' || f === 'demo';
-      $('span', mb).textContent = f === 'flow' ? 'Stop' : 'Start';
+      mb.textContent = f === 'flow' ? 'Stop' : 'Start';
       const lp = q('[data-a=loop]');
-      lp.style.visibility = arr.phrases.length < 2 || mode === 'heart' ? 'hidden' : '';
+      lp.hidden = arr.phrases.length < 2 || mode === 'heart';
       lp.setAttribute('aria-pressed', loop);
-      lp.setAttribute('aria-label', loop ? 'Stop looping' : 'Loop this phrase');
-      const hb = q('[data-a=hear]');
-      hb.innerHTML = `${ic(f === 'demo' ? 'stop' : 'hear')}<span class="l">${f === 'demo' ? 'Stop' : 'Hear it'}</span><kbd>P</kbd>`;
-      hb.setAttribute('aria-label', f === 'demo' ? 'Stop' : 'Hear it');
+      lp.textContent = loop ? 'Stop looping' : 'Loop';
+      q('[data-a=hear]').textContent = f === 'demo' ? 'Stop' : 'Hear it';
       OC.micMark();
       $$('[data-m]', v).forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === mode));
       marks();
@@ -758,31 +745,13 @@
         nxs = nextId && !nextId.startsWith('L:') ? OC.song(nextId) : null,
         after = mode === 'step' ? 'flow' : mode === 'flow' ? 'heart' : null;
       over = OC.el(
-        `<section class="view split fin" tabindex="-1" aria-label="${esc(song.t)}, finished"><a class="back" href="#/songs" data-x aria-label="Back">${ic('back')}<span>Back</span></a><div class="col"><div class="slot"></div></div><div class="side"><h1>${esc(song.t)}</h1><p class="ln" role="status"></p>${
-          song.temp
-            ? '<div class="trio"></div>'
-            : `<ul class="trio">${[
-                [1, 'Learned'],
-                [2, 'In time'],
-                [4, 'From memory'],
-              ]
-                .map(([b, t]) => {
-                  const y = (S().fe[song.id] || 0) & b;
-                  return `<li class="${y ? 'f' : ''}"><span class="tick${y ? ' y' : ''}">${y ? ic('check') : ''}</span>${t}${y ? '' : '<span class="sr">, not yet</span>'}</li>`;
-                })
-                .join('')}</ul>`
-        }<div class="acts"></div></div></section>`,
+        `<section class="view page one fin" tabindex="-1" aria-label="${esc(song.t)}, finished"><div class="slot"></div><div><h1>${esc(song.t)}</h1><p class="ln" role="status"></p><div class="acts"></div></div></section>`,
       );
       v.hidden = true;
       $('.ln', over).textContent = self ? 'I couldn’t hear you, so you decide. How was that?' : line;
-      $('[data-x]', over).onclick = (e) => {
-        e.preventDefault();
-        shut();
-        close();
-      };
       const acts = $('.acts', over),
         add = (t, f, quiet) => {
-          const b = OC.el(`<button class="btn${quiet ? ' alt' : ''}"></button>`);
+          const b = OC.el(`<button class="a${quiet ? '' : ' go'}"></button>`);
           b.textContent = t;
           b.onclick = f;
           acts.append(b);
@@ -880,7 +849,7 @@
       OC.react('spin');
       setTimeout(() => OC.react('pop'), 420);
       OC.chime(isNew || song.temp ? [79, 84, 88, 91] : [79, 84]);
-      const bs = $$('.btn', acts),
+      const bs = $$('.a', acts),
         move = (d) => bs[(bs.indexOf(document.activeElement) + d + bs.length) % bs.length].focus();
       OC.view = {
         title: 'Finished',
@@ -908,46 +877,31 @@
 
     function options() {
       OC.sheet(
-        `<h2>Practice options</h2>
+        `<h2>Options</h2>
         <div class="set"><div>Speed <b class="spv">${Math.round(speed * 100)}%</b><input type="range" min="40" max="120" step="5" value="${speed * 100}" aria-label="Speed"></div></div>
-        ${[
-          ['names', 'Note names', 'Show the letters'],
-          [
-            'backing',
-            'Backing',
-            'Plucked chords for In time. Off while listening, so your ocarina is all it hears.',
-          ],
-        ]
-          .map(
-            ([k, t, d]) =>
-              `<div class="set"><div>${t}<small>${d}</small></div><button class="sw" role="switch" aria-checked="${!!S()[k]}" data-k="${k}" aria-label="${t}"></button></div>`,
-          )
-          .join('')}
-        ${arr.shift ? `<p style="margin:14px 0 0">Moved ${Math.abs(arr.shift)} semitone${Math.abs(arr.shift) > 1 ? 's' : ''} ${arr.shift > 0 ? 'up' : 'down'} to fit your ocarina.</p>` : ''}
-        ${song.mine ? '<button class="btn alt wide" style="margin-top:14px" data-edit>Edit this tune</button>' : ''}<button class="btn wide" style="margin-top:12px" data-close>Done</button>`,
+        ${arr.shift ? `<p>Moved ${Math.abs(arr.shift)} semitone${Math.abs(arr.shift) > 1 ? 's' : ''} ${arr.shift > 0 ? 'up' : 'down'} to fit your ocarina.</p>` : ''}
+        ${song.mine ? '<button class="a" data-edit>Edit this tune</button><button class="a" data-drop>Delete it</button>' : ''}`,
         (s, shut) => {
           $('input', s).oninput = (e) => {
             speed = e.target.value / 100;
             $('.spv', s).textContent = e.target.value + '%';
             speeds[song.id] = speed;
             OC.store.save();
-            marks();
           };
-          $$('.sw', s).forEach(
-            (b) =>
-              (b.onclick = () => {
-                const on = !S()[b.dataset.k];
-                OC.store.save({ [b.dataset.k]: on });
-                b.setAttribute('aria-checked', on);
-                if (!run) paint();
-              }),
-          );
           const ed = $('[data-edit]', s);
           if (ed)
             ed.onclick = () => {
               shut();
               close();
               OC.openMaker(song);
+            };
+          const dr = $('[data-drop]', s);
+          if (dr)
+            dr.onclick = () => {
+              shut();
+              OC.store.dropTune(song.id);
+              close();
+              OC.toast('Tune deleted');
             };
         },
       );
@@ -995,7 +949,7 @@
       speed = Math.max(0.4, Math.min(1.2, Math.round((speed + d) * 20) / 20));
       speeds[song.id] = speed;
       OC.store.save();
-      marks();
+      OC.toast(Math.round(speed * 100) + '% speed', 900);
       if (run && run.kind === 'flow') {
         stop();
         reset();
@@ -1077,21 +1031,19 @@
         const a = { KeyP: 'hear', KeyR: 'loop', KeyO: 'more', KeyT: 'peek' }[e.code];
         if (a) {
           if (a === 'peek' && q('[data-a=peek]').hidden) return 1;
-          if (a === 'loop' && q('[data-a=loop]').style.visibility) return 1;
+          if (a === 'loop' && q('[data-a=loop]').hidden) return 1;
           return (press(a), 1);
         }
       },
     };
     input = new OC.Input({ near: () => N[Math.min(at, N.length - 1)].m, on: onNote, live });
     v.addEventListener('click', (e) => {
-      const b = e.target.closest('button,a');
+      const b = e.target.closest('button');
       if (!b || over) return;
-      if (b.tagName === 'A') e.preventDefault();
       OC.audio();
       const a = b.dataset.a;
-      if (b.dataset.ph) return phrase(+b.dataset.ph);
       if (b.dataset.m) return setMode(b.dataset.m);
-      if (a === 'close') close();
+      if (a === 'phrase') phrase((phNow() + 1) % arr.phrases.length);
       if (a === 'more') {
         stop();
         dock();
@@ -1109,8 +1061,6 @@
         } else go('demo');
       }
       if (a === 'ear') OC.mic();
-      if (a === 'slow') pace(-0.05);
-      if (a === 'quick') pace(0.05);
       if (a === 'peek') {
         hints++;
         shown = true;
@@ -1129,7 +1079,6 @@
         range = loop ? p : [0, N.length];
         if (loop) {
           at = p[0];
-          OC.toast('Looping this phrase', 1400);
         }
         paint();
         slide(posX(at), true);

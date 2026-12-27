@@ -1,19 +1,23 @@
 /* Add a tune of your own: tap it, play it, paste it or import it. */
 (function () {
   const OC = window.OC,
-    { $, $$, esc, i: ic } = OC;
+    { $, $$, esc } = OC;
   OC.openMaker = (old) => {
     const inst = OC.store.s.inst,
       I = OC.INST[inst],
-      notes = old ? old.notes.map((n) => ({ ...n })) : [];
+      kept = OC.store.s.draft,
+      /* leaving without saving keeps the work, ready for next time */
+      from = kept && kept.id === (old ? old.id : null) ? kept : old,
+      notes = from ? from.notes.map((n) => ({ ...n })) : [];
     let len = 1,
       sel = -1,
       rec = null,
       demo = [],
       input,
-      bpm = (old && old.bpm) || 90,
-      name = old ? old.t : '',
+      bpm = (from && from.bpm) || 90,
+      name = from ? from.t : '',
       undo = [],
+      saved = false,
       tm;
     const LENS = [
       [0.5, '½'],
@@ -26,23 +30,14 @@
     const all = [];
     for (let m = I.lo; m <= I.hi; m++) all.push(m);
     const nat = all.filter(OC.isNat);
+    const act2 = (a, t, x = '') => `<button class="a${x}" data-a="${a}">${t}</button>`;
     const v =
-      OC.el(`<section class="view maker" tabindex="-1" aria-label="${old ? 'Edit tune' : 'Add a tune'}"><div class="sub"><a class="back" href="#/songs" data-a="close" aria-label="Back without saving">${ic('back')}<span>Back</span></a><div class="ttl"><h1>${old ? 'Edit tune' : 'Add a tune'}</h1></div><button class="btn sm" data-a="save">Save</button></div>
-      <div class="mk"><div class="edit"><div class="ed" tabindex="-1"><svg></svg></div><div class="say" role="status"></div>
-      <div class="keys" role="group" aria-label="Notes">${all.map((m) => `<button class="key${OC.isNat(m) ? '' : ' b'}" data-m="${m}" aria-label="Add ${OC.fullName(m)}">${OC.name(m)}</button>`).join('')}</div>
-      <div class="lens" role="group" aria-label="Note length in beats"><span class="lb">Beats</span>${LENS.map(([l, t]) => `<button data-l="${l}">${t}</button>`).join('')}<button data-a="rest">Rest</button></div>
-      <div class="etools">${[
-        ['hear', 'Hear it', 'hear'],
-        ['undo', 'Undo', 'undo'],
-        ['del', 'Delete note', 'trash'],
-        ['up', 'Move note up', 'up'],
-        ['down', 'Move note down', 'down'],
-      ]
-        .map(
-          ([a, t, n]) => `<button class="ib" data-a="${a}" aria-label="${t}" title="${t}">${ic(n)}</button>`,
-        )
-        .join('')}</div></div>
-      <div class="aside"><div class="slot"></div><div class="acts"><button class="btn alt" data-a="rec">${ic('rec')}Record</button><button class="btn alt" data-a="paste">Paste or import</button></div></div></div></section>`);
+      OC.el(`<section class="view page maker" tabindex="-1" aria-label="${old ? 'Edit tune' : 'Add a tune'}"><h1>${old ? 'Edit tune' : 'Add a tune'}</h1>
+      <div class="ed" tabindex="-1"><svg></svg></div><div class="say" role="status"></div><div class="slot"></div>
+      <div class="notes" role="group" aria-label="Notes">${all.map((m) => `<button${OC.isNat(m) ? '' : ' class="b"'} data-m="${m}" aria-label="Add ${OC.fullName(m)}">${OC.name(m)}</button>`).join('')}</div>
+      <div class="lens" role="group" aria-label="Note length in beats">${LENS.map(([l, t]) => `<button class="pick" data-l="${l}">${t}</button>`).join('')}<button class="pick" data-a="rest">Rest</button></div>
+      <div class="acts">${act2('hear', 'Hear it')}${act2('undo', 'Undo')}${act2('del', 'Delete')}${act2('up', 'Up')}${act2('down', 'Down')}</div>
+      <div class="acts">${act2('save', 'Save', ' go')}${act2('rec', 'Record')}${act2('paste', 'Paste or import')}${act2('clear', 'Clear')}</div></section>`);
     $('#main').append(v);
     OC.under();
     OC.useOcarina(inst);
@@ -57,7 +52,7 @@
       input.padOn(m);
     };
     OC.pose(
-      { e: 58, y: 0, w: 0.86, cy: 0.5, mat: 0 },
+      { e: 58, y: 0, w: 0.9, cy: 0.48 },
       {
         press: (u) => {
           OC.audio();
@@ -71,7 +66,7 @@
         hole: () => {},
       },
     );
-    q('.keys').scrollLeft = 330;
+    q('.notes').scrollLeft = 230;
     const snap = () => {
       undo.push(JSON.stringify(notes));
       if (undo.length > 60) undo.shift();
@@ -89,7 +84,7 @@
       notes.forEach((n, k) => {
         const w = Math.max(36, n.d * px),
           yy = n.m == null ? H / 2 : y(n.m);
-        out += `<g class="nt${k === sel ? ' cur' : ''}" data-i="${k}"><rect class="hit" x="${x}" y="${yy - 24}" width="${Math.max(36, w - 4)}" height="42" rx="5"/><text x="${x + 18}" y="${yy + 6}"${n.m == null ? ' opacity=".35"' : ''}>${n.m == null ? '–' : OC.name(n.m)}</text>${w > 50 ? `<rect class="u" x="${x + 36}" y="${yy - 3}" width="${w - 46}" height="3" rx="0"/>` : ''}</g>`;
+        out += `<g class="nt${k === sel ? ' cur' : ''}" data-i="${k}"><rect class="hit" x="${x}" y="${yy - 24}" width="${Math.max(36, w - 4)}" height="42"/><text x="${x + 18}" y="${yy + 6}"${n.m == null ? ' opacity=".35"' : ''}>${n.m == null ? '–' : OC.name(n.m)}</text>${w > 50 ? `<rect class="u" x="${x + 36}" y="${yy - 3}" width="${w - 46}" height="3" rx="0"/>` : ''}</g>`;
         x += w;
       });
       const W = Math.max(x + 60, ed.clientWidth);
@@ -158,8 +153,7 @@
       stopDemo();
       sel = -1;
       rec = { ev: [] };
-      q('[data-a=rec]').innerHTML = ic('stop') + 'Stop';
-      q('[data-a=rec]').className = 'btn';
+      q('[data-a=rec]').textContent = 'Stop recording';
       say(
         OC.ear.on
           ? 'Listening. Play your tune, then tap Stop.'
@@ -169,8 +163,7 @@
     function endRec() {
       const e = rec.ev;
       rec = null;
-      q('[data-a=rec]').innerHTML = ic('rec') + 'Record';
-      q('[data-a=rec]').className = 'btn alt';
+      q('[data-a=rec]').textContent = 'Record';
       if (!e.length) return draw();
       snap();
       const got = OC.quantize(e);
@@ -183,7 +176,7 @@
       demo.forEach((h) => h.kill());
       demo = [];
       clearInterval(tm);
-      q('[data-a=hear]').innerHTML = ic('hear');
+      q('[data-a=hear]').textContent = 'Hear it';
       input && input.mute(false);
     }
     function hear() {
@@ -200,7 +193,7 @@
         at.push([t, k]);
         t += n.d * b;
       });
-      q('[data-a=hear]').innerHTML = ic('stop');
+      q('[data-a=hear]').textContent = 'Stop';
       tm = setInterval(() => {
         const n = OC.now(),
           c = at.filter((a) => a[0] <= n).pop();
@@ -229,7 +222,7 @@
     }
     function paste() {
       OC.sheet(
-        `<h2>Paste or import</h2><p>Paste letter notes from a tab you have, such as G A B C5 or F# Bb. A dash after a note holds it longer.</p><textarea id="mk-txt" placeholder="G A B - A G" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Letter notes"></textarea><button class="btn wide" style="margin:10px 0" data-use>Use these notes</button><label class="btn alt wide" style="cursor:pointer">Choose a MIDI or MusicXML file<input type="file" id="mk-file" accept=".mid,.midi,.xml,.musicxml,audio/midi" style="position:absolute;opacity:0;width:1px;height:1px"></label>`,
+        `<h2>Paste or import</h2><p>Paste letter notes from a tab you have, such as G A B C5 or F# Bb. A dash after a note holds it longer.</p><textarea id="mk-txt" placeholder="G A B - A G" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Letter notes"></textarea><button class="a go" data-use>Use these notes</button><label class="a file">Choose a MIDI or MusicXML file<input type="file" id="mk-file" accept=".mid,.midi,.xml,.musicxml,audio/midi"></label>`,
         (s, shut) => {
           $('[data-use]', s).onclick = () => {
             const r = OC.readText($('textarea', s).value);
@@ -264,7 +257,7 @@
         return OC.toast('That tune spans more notes than a 12-hole ocarina has.');
       stopDemo();
       OC.sheet(
-        `<h2>Name your tune</h2><input type="text" id="mk-name" maxlength="60" value="${esc(name)}" placeholder="Tune name" aria-label="Tune name"><div class="set" style="border:0;margin-top:8px"><div>Speed <b class="bv">${bpm}</b> beats a minute<input type="range" min="40" max="200" step="2" value="${bpm}" aria-label="Beats a minute"></div></div><button class="btn wide" style="margin-top:16px" data-ok>Save tune</button>`,
+        `<h2>Name your tune</h2><input type="text" id="mk-name" maxlength="60" value="${esc(name)}" placeholder="Tune name" aria-label="Tune name"><p>Speed: <span class="bv">${bpm}</span> beats a minute</p><input type="range" min="40" max="200" step="2" value="${bpm}" aria-label="Beats a minute"><button class="a go" data-ok>Save</button>`,
         (s, shut) => {
           $('input[type=range]', s).oninput = (e) => {
             bpm = +e.target.value;
@@ -287,10 +280,11 @@
               bpm,
               beats: 4,
             };
+            saved = true;
+            OC.store.s.draft = null;
             OC.store.putTune(t);
             shut();
             close();
-            OC.go('songs');
             OC.openPlayer(t);
           };
         },
@@ -299,6 +293,8 @@
     function close() {
       if (!OC.maker) return;
       stopDemo();
+      if (!saved && undo.length)
+        OC.store.save({ draft: notes.length ? { id: old ? old.id : null, notes, bpm, t: name } : null });
       input.dispose();
       v.remove();
       OC.maker = null;
@@ -306,8 +302,7 @@
     }
     v.addEventListener('click', (e) => {
       const g = e.target.closest('.ed .nt'),
-        b = e.target.closest('button,a');
-      if (b && b.tagName === 'A') e.preventDefault();
+        b = e.target.closest('button');
       OC.audio();
       if (g) {
         const k = +g.dataset.i;
@@ -366,7 +361,7 @@
         else {
           OC.askedRec = 1;
           OC.sheet(
-            `<h2>Record your tune</h2><p>Play it on your ocarina with the microphone, or slide your finger across the one on screen. Either way the timing is kept.</p><button class="btn wide" data-mic>Use the microphone</button><button class="btn alt wide" style="margin-top:8px" data-key>Play on screen</button>`,
+            `<h2>Record your tune</h2><p>Play it on your ocarina with the microphone, or slide your finger across the one on screen. Either way the timing is kept.</p><button class="a go" data-mic>Use the microphone</button><button class="a" data-key>Play on screen</button>`,
             (s, shut) => {
               $('[data-mic]', s).onclick = async () => {
                 shut();
@@ -381,28 +376,21 @@
           );
         }
       }
+      if (a === 'clear' && notes.length) {
+        snap();
+        notes.length = 0;
+        sel = -1;
+        draw();
+      }
       if (a === 'paste') paste();
       if (a === 'save') save();
-      if (a === 'close') {
-        if (undo.length && notes.length)
-          OC.sheet(
-            `<h2>Leave without saving?</h2><p>Your ${notes.length} notes will be lost.</p><button class="btn wide" data-close>Keep editing</button><button class="btn alt wide" style="margin-top:8px" data-x>Discard</button>`,
-            (s, shut) => {
-              $('[data-x]', s).onclick = () => {
-                shut();
-                close();
-              };
-            },
-          );
-        else close();
-      }
     }
     /* typing: the letter nearest the last note, so a tune stays where you're playing it */
     const PC = { A: 9, B: 11, C: 0, D: 2, E: 4, F: 5, G: 7 };
     OC.view = {
       title: 'Tune editor',
       fingers: false,
-      close: () => act('close'),
+      close,
       place: () => !rec && !demo.length && draw(),
       hush: () => stopDemo(),
       help: [
