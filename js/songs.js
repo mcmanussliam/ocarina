@@ -1,9 +1,12 @@
 /* The songbook. Six short pieces were written for this site; the rest are traditional or long out of
    copyright. bpm is beats a minute, beats is beats in a bar, unit is the length of a plain letter in beats
-   and pickup is the beats before the first barline. chords has one chord for each bar. Tunes are in the
-   notation that notation.js reads. */
-import { saved } from './store.js';
+   and pickup is the beats before the first barline. chords has one chord for each bar and can be left out.
+   Tunes are in the notation that notation.js reads.
+   To add a song, add it here. It shows up under "More songs", or put it in COURSE below. */
+import { isNatural } from './fingering.js';
 import { lessons } from './lessons.js';
+import { arrange } from './notation.js';
+import { saved } from './store.js';
 
 const SONGS = [
   {
@@ -496,7 +499,7 @@ A2GF E3F | F6`,
 ];
 
 /* The course, in order. Each step is an address on this site. */
-export const COURSE = [
+const COURSE = [
   {
     name: 'Start here',
     steps: [
@@ -585,7 +588,25 @@ export const COURSE = [
   },
 ];
 
-export const allSongs = () => [...saved.tunes, ...SONGS];
+/* A song that spans too many notes for the ocarina can't be played, so leave it out. */
+const songbook = SONGS.filter((song) => arrange(song) ?? console.warn(`${song.title} spans too many notes.`));
+
+/* More notes, more sharps and faster playing all make a song harder. */
+function difficulty(song) {
+  const { notes } = arrange(song),
+    different = [...new Set(notes.map(({ note }) => note))];
+  const { time, length } = notes.at(-1),
+    perSecond = ((notes.length / (time + length)) * song.bpm) / 60;
+  return different.length + 2 * different.filter((note) => !isNatural(note)).length + 2 * perSecond;
+}
+const inCourse = new Set(COURSE.flatMap((part) => part.steps));
+const more = songbook
+  .filter((song) => !inCourse.has(`song/${song.id}`))
+  .sort((a, b) => difficulty(a) - difficulty(b))
+  .map((song) => `song/${song.id}`);
+export const PARTS = more.length ? [...COURSE, { name: 'More songs', steps: more }] : COURSE;
+
+export const allSongs = () => [...saved.tunes, ...songbook];
 export const findSong = (id) => allSongs().find((song) => song.id === id);
 
 const LEVELS = ['Learned', 'In time', 'From memory'];
@@ -602,6 +623,6 @@ export function step(path) {
 }
 /* The next step not done yet: after this one if possible, or else the first. */
 export function nextStep(after) {
-  const steps = COURSE.flatMap((part) => part.steps).filter((path) => path === after || !step(path).state);
+  const steps = PARTS.flatMap((part) => part.steps).filter((path) => path === after || !step(path).state);
   return steps[steps.indexOf(after) + 1] ?? steps.find((path) => path !== after);
 }

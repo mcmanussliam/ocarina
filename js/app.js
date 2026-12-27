@@ -18,7 +18,7 @@ import { maker } from './maker.js';
 import { arrange } from './notation.js';
 import { cover, covered, react, setSlot, show } from './ocarina.js';
 import { player, warmUp } from './player.js';
-import { COURSE, allSongs, findSong, level, nextStep, step } from './songs.js';
+import { PARTS, allSongs, findSong, nextStep, step } from './songs.js';
 import { hardMoves, save, saved } from './store.js';
 import { $, $$, dialog, element, escape, toast } from './ui.js';
 
@@ -54,24 +54,69 @@ function instrument(input, changed = () => {}) {
 
 /* ---- the front page ---- */
 
+/* Sections that are open. The one with the next step starts open. */
+const unfolded = new Set(['Your tunes']);
+const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+function sections() {
+  const practice = [
+    { path: 'warm-up', title: 'Warm-up', about: 'The moves you find hardest' },
+    { path: 'drill', title: 'Fingering drill', about: 'Eight notes, as fast as you can' },
+  ];
+  return [
+    {
+      name: 'Your tunes',
+      items: saved.tunes.map(({ id }) => ({ path: `song/${id}`, ...step(`song/${id}`), about: '' })),
+    },
+    ...PARTS.map(({ name, steps }) => ({
+      name,
+      items: steps.map((path) => ({ path, ...step(path) })),
+      counted: true,
+    })),
+    { name: 'Practice', items: practice },
+  ].filter(({ items }) => items.length);
+}
+const list = (items) =>
+  `<ul class="list">${items.map(({ path, title, about, state = '' }) => `<li><a href="#/${path}">${escape(title)}</a><span>${escape(about)}</span><span>${state}</span></li>`).join('')}</ul>`;
+
 function home() {
   const next = nextStep(),
-    begun = COURSE.some((part) => part.steps.some((path) => step(path).state));
-  const item = (path, { title, about = '', state = '' }) =>
-    `<li><a href="#/${path}">${escape(title)}</a><span>${escape(about)}</span><span>${state}</span></li>`;
-  const section = (name, items) => `<h2>${name}</h2><ul class="list">${items.join('')}</ul>`;
+    parts = sections(),
+    everything = parts.flatMap(({ items }) => items);
+  const current = parts.find(({ items }) => items.some(({ path }) => path === next));
+  if (current) unfolded.add(current.name);
+  const begun = everything.some(({ state }) => state);
   const el = element(`<div class="page"><div class="slot"></div>
     <h1>Ocarina</h1><p>Learn the 12-hole, one tune at a time.</p>
-    ${next ? `<a class="link go" href="#/${next}">${begun ? `Carry on with ${escape(step(next).title)}` : 'Start with how to hold it'}</a>` : ''}
-    ${COURSE.map(({ name, steps }) =>
-      section(
-        name,
-        steps.map((path) => item(path, step(path))),
-      ),
-    ).join('')}
-    ${section('Practice', [item('warm-up', { title: 'Warm-up', about: 'The moves you find hardest' }), item('drill', { title: 'Fingering drill', about: 'Eight notes, as fast as you can' })])}
-    ${section('Your tunes', [...saved.tunes.map(({ id, title }) => item(`song/${id}`, { title, state: level(id) })), item('add', { title: saved.draft && !saved.draft.id ? 'Carry on with your tune' : 'Add a tune', about: 'Tap it, play it, paste it or import it' })])}
+    <div class="row">${next ? `<a class="link go" href="#/${next}">${begun ? `Carry on with ${escape(step(next).title)}` : 'Start with how to hold it'}</a>` : ''}
+    <a class="link" href="#/add">${saved.draft && !saved.draft.id ? 'Carry on with your tune' : 'Add a tune'}</a></div>
+    <input type="search" placeholder="Find a song" aria-label="Find a song" autocomplete="off" />
+    <div class="songs"></div>
     <footer class="row"><a class="link" href="https://mcmanussliam.com/">Liam McManus</a><a class="link" href="https://github.com/mcmanussliam/ocarina">Source</a></footer></div>`);
+  const songs = $('.songs', el);
+
+  function draw(search = '') {
+    const words = plain(search).split(/\s+/),
+      found = everything.filter(({ title, about }) =>
+        words.every((word) => plain(`${title} ${about}`).includes(word)),
+      );
+    if (search.trim())
+      songs.innerHTML = found.length ? list(found) : '<p>No songs match. You can add it as a tune.</p>';
+    else
+      songs.innerHTML = parts
+        .map(({ name, items, counted }) => {
+          const done = items.filter(({ state }) => state).length;
+          return `<details ${unfolded.has(name) ? 'open' : ''}><summary><h2>${name}</h2><span>${counted ? `${done} of ${items.length}` : items.length}</span></summary>${list(items)}</details>`;
+        })
+        .join('');
+  }
+  $('input', el).oninput = ({ target }) => draw(target.value);
+  songs.addEventListener('click', ({ target }) => {
+    const name = target.closest('summary')?.firstElementChild.textContent;
+    if (name && !unfolded.delete(name)) unfolded.add(name);
+  });
+  draw();
+
   const input = new Input({
     start(note) {
       if (fingering(note)) cover(fingering(note));

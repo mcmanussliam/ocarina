@@ -172,7 +172,7 @@ canvas {
   padding-bottom: 4rem;
   pointer-events: none;
 }
-.page :is(a, button, .score, .keys) {
+.page :is(a, button, input, summary, .score, .keys) {
   pointer-events: auto;
 }
 .slot {
@@ -194,14 +194,46 @@ canvas {
   color: var(--soft);
 }
 .list a {
-  flex: none;
   padding: 0.5rem 0;
   color: var(--ink);
 }
+.list span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .list span:last-child {
   flex: none;
-  margin-left: auto;
   color: var(--ink);
+}
+[type='search'] {
+  margin: 1rem 0 0.5rem;
+  background: var(--fill);
+}
+summary {
+  display: flex;
+  justify-content: space-between;
+  color: var(--soft);
+  line-height: 44px;
+  list-style: none;
+  cursor: pointer;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary h2 {
+  margin: 0;
+  color: var(--ink);
+  text-decoration: underline 1px;
+  text-underline-offset: 0.22em;
+}
+summary:hover h2 {
+  text-decoration-thickness: 2px;
+}
+details[open] {
+  margin-bottom: 1rem;
 }
 footer {
   margin-top: 2rem;
