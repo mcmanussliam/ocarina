@@ -4,7 +4,7 @@ const FILES = [
   './',
   'css/site.css',
   'fonts/instrument-sans.woff2',
-  'icons/icon.svg',
+  'favicon.png',
   'icons/icon-192.png',
   'site.webmanifest',
   'js/app.js',
