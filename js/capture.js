@@ -1,19 +1,15 @@
-/* Collects microphone samples on the audio thread, so nothing is lost while the screen is busy. */
+/* Runs on the audio thread: sends the last 2,048 microphone samples to the page, every 512. */
 class Capture extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.b = new Float32Array(512);
-    this.n = 0;
-  }
-  process(inputs) {
-    const x = inputs[0] && inputs[0][0];
-    if (!x) return true;
-    for (let i = 0; i < x.length; i++) {
-      this.b[this.n++] = x[i];
-      if (this.n === 512) {
-        this.port.postMessage({ x: this.b, f: currentFrame + i + 1 });
-        this.n = 0;
-      }
+  samples = new Float32Array(2048);
+  fresh = 0;
+  process([[input]]) {
+    if (!input) return true;
+    this.samples.copyWithin(0, input.length);
+    this.samples.set(input, 2048 - input.length);
+    this.fresh += input.length;
+    if (this.fresh >= 512) {
+      this.fresh = 0;
+      this.port.postMessage({ samples: this.samples, time: (currentFrame + input.length) / sampleRate });
     }
     return true;
   }

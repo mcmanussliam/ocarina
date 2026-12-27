@@ -1,56 +1,42 @@
-/* Keeps the site working without a connection. Files come from the network when there is one, so a new
-   version shows up straight away, and from the saved copy when there isn't. */
-const CACHE = 'ocarina';
+/* Opens the site from a saved copy, so it's instant and works offline. After each visit it fetches the
+   latest version, ready for next time. Add any new file to this list. */
 const FILES = [
   './',
   'css/site.css',
   'fonts/instrument-sans.woff2',
-  'site.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',
-  ...[
-    'music',
-    'songs',
-    'ocarina',
-    'audio',
-    'capture',
-    'store',
-    'ui',
-    'models',
-    'lessons',
-    'player',
-    'lesson',
-    'maker',
-    'app',
-    'model',
-    'lib/three.module.min',
-  ].map((f) => `js/${f}.js`),
+  'site.webmanifest',
+  'js/app.js',
+  'js/audio.js',
+  'js/backing.js',
+  'js/capture.js',
+  'js/ear.js',
+  'js/fingering.js',
+  'js/gl.js',
+  'js/hands.js',
+  'js/import.js',
+  'js/lesson.js',
+  'js/lessons.js',
+  'js/maker.js',
+  'js/notation.js',
+  'js/ocarina.js',
+  'js/pitch.js',
+  'js/player.js',
+  'js/ribbon.js',
+  'js/shape.js',
+  'js/songs.js',
+  'js/store.js',
+  'js/ui.js',
 ];
 
-self.addEventListener('install', (e) =>
-  e.waitUntil(
-    caches
-      .open(CACHE)
-      .then((c) => c.addAll(FILES))
-      .then(() => self.skipWaiting()),
-  ),
-);
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', (e) => {
-  const { request } = e;
-  if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
-  const saved = () =>
-    caches
-      .match(request, { ignoreSearch: true })
-      .then((r) => r || (request.mode === 'navigate' ? caches.match('./') : undefined));
-  const fresh = fetch(request).then((r) => {
-    if (r.ok) {
-      const copy = r.clone();
-      e.waitUntil(caches.open(CACHE).then((c) => c.put(request, copy)));
-    }
-    return r;
-  });
-  /* on a very slow connection, don't wait more than three seconds if there is a saved copy */
-  const slow = new Promise((done) => setTimeout(done, 3000)).then(saved).then((r) => r || fresh);
-  e.respondWith(Promise.race([fresh, slow]).catch(async () => (await saved()) || Response.error()));
+/* addAll saves everything or nothing, so versions never mix. */
+const update = async () =>
+  (await caches.open('ocarina')).addAll(FILES.map((file) => new Request(file, { cache: 'no-cache' })));
+
+self.addEventListener('install', (event) => event.waitUntil(update()));
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate') event.waitUntil(update().catch(() => {}));
+  event.respondWith(caches.match(event.request).then((saved) => saved ?? fetch(event.request)));
 });

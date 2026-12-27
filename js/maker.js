@@ -1,433 +1,296 @@
-/* Add a tune of your own: tap it, play it, paste it or import it. */
-(function () {
-  const OC = window.OC,
-    { $, $$, esc } = OC;
-  OC.openMaker = (old) => {
-    const inst = OC.store.s.inst,
-      I = OC.INST[inst],
-      kept = OC.store.s.draft,
-      /* leaving without saving keeps the work, ready for next time */
-      from = kept && kept.id === (old ? old.id : null) ? kept : old,
-      notes = from ? from.notes.map((n) => ({ ...n })) : [];
-    let len = 1,
-      sel = -1,
-      rec = null,
-      demo = [],
-      input,
-      bpm = (from && from.bpm) || 90,
-      name = from ? from.t : '',
-      undo = [],
-      saved = false,
-      tm;
-    const LENS = [
-      [0.5, '½'],
-      [1, '1'],
-      [1.5, '1½'],
-      [2, '2'],
-      [3, '3'],
-      [4, '4'],
-    ];
-    const all = [];
-    for (let m = I.lo; m <= I.hi; m++) all.push(m);
-    const nat = all.filter(OC.isNat);
-    const act2 = (a, t, x = '') => `<button class="a${x}" data-a="${a}">${t}</button>`;
-    const v =
-      OC.el(`<section class="view page maker" tabindex="-1" aria-label="${old ? 'Edit tune' : 'Add a tune'}"><h1>${old ? 'Edit tune' : 'Add a tune'}</h1>
-      <div class="ed" tabindex="-1"><svg></svg></div><div class="say" role="status"></div><div class="slot"></div>
-      <div class="notes" role="group" aria-label="Notes">${all.map((m) => `<button${OC.isNat(m) ? '' : ' class="b"'} data-m="${m}" aria-label="Add ${OC.fullName(m)}">${OC.name(m)}</button>`).join('')}</div>
-      <div class="lens" role="group" aria-label="Note length in beats">${LENS.map(([l, t]) => `<button class="pick" data-l="${l}">${t}</button>`).join('')}<button class="pick" data-a="rest">Rest</button></div>
-      <div class="acts">${act2('hear', 'Hear it')}${act2('undo', 'Undo')}${act2('del', 'Delete')}${act2('up', 'Up')}${act2('down', 'Down')}</div>
-      <div class="acts">${act2('save', 'Save', ' go')}${act2('rec', 'Record')}${act2('paste', 'Paste or import')}${act2('clear', 'Clear')}</div></section>`);
-    $('#main').append(v);
-    OC.under();
-    OC.useOcarina(inst);
-    OC.setSlot($('.slot', v));
-    v.focus({ preventScroll: true });
-    const q = (s) => $(s, v),
-      say = (t) => (q('.say').textContent = t);
-    let cur = null;
-    const slide = (m) => {
-      if (m === cur) return;
-      cur = m;
-      input.padOn(m);
-    };
-    OC.pose(
-      { e: 58, y: 0, w: 0.9, cy: 0.48 },
-      {
-        press: (u) => {
-          OC.audio();
-          slide(nat[Math.round(u * (nat.length - 1))]);
-        },
-        release: () => {
-          cur = null;
-          input.padOff();
-        },
-        body: () => {},
-        hole: () => {},
-      },
-    );
-    q('.notes').scrollLeft = 230;
-    const snap = () => {
-      undo.push(JSON.stringify(notes));
-      if (undo.length > 60) undo.shift();
-    };
-    function draw(end) {
-      const ed = q('.ed'),
-        H = ed.clientHeight || 150,
-        px = 44;
-      let out = '',
-        x = 24;
-      const ms = notes.filter((n) => n.m != null).map((n) => n.m),
-        lo = Math.min(...ms, 76) - 1,
-        hi = Math.max(...ms, 84) + 1,
-        y = (m) => H - 30 - ((m - lo) / (hi - lo)) * (H - 64);
-      notes.forEach((n, k) => {
-        const w = Math.max(36, n.d * px),
-          yy = n.m == null ? H / 2 : y(n.m);
-        out += `<g class="nt${k === sel ? ' cur' : ''}" data-i="${k}"><rect class="hit" x="${x}" y="${yy - 24}" width="${Math.max(36, w - 4)}" height="42"/><text x="${x + 18}" y="${yy + 6}"${n.m == null ? ' opacity=".35"' : ''}>${n.m == null ? '–' : OC.name(n.m)}</text>${w > 50 ? `<rect class="u" x="${x + 36}" y="${yy - 3}" width="${w - 46}" height="3" rx="0"/>` : ''}</g>`;
-        x += w;
-      });
-      const W = Math.max(x + 60, ed.clientWidth);
-      $('svg', ed).outerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${out}</svg>`;
-      if (end) ed.scrollLeft = W;
-      else if (sel >= 0) {
-        const g = $('.nt.cur', ed);
-        if (g) {
-          const b = +$('.hit', g).getAttribute('x');
-          if (b < ed.scrollLeft + 20 || b > ed.scrollLeft + ed.clientWidth - 70)
-            ed.scrollLeft = b - ed.clientWidth / 2;
-        }
-      }
-      const n = notes[sel];
-      if (n && n.m != null && I.map[n.m]) OC.setHoles(OC.holes(inst, n.m));
-      $$('.lens [data-l]', v).forEach((b) =>
-        b.setAttribute('aria-pressed', +b.dataset.l === (sel >= 0 && notes[sel] ? notes[sel].d : len)),
-      );
-      if (rec) return;
-      say(
-        !notes.length
-          ? 'Tap letters to add notes, or press Record and slide across the ocarina.'
-          : sel >= 0
-            ? 'Change this note’s length, or move or delete it'
-            : `${ms.length} notes. Tap any note to change it.`,
-      );
-    }
-    const add = (m, d) => {
-      snap();
-      if (sel >= 0) {
-        notes.splice(sel + 1, 0, { m, d });
-        sel++;
-      } else notes.push({ m, d });
-      draw(sel < 0);
-    };
-    function onNote(m, src, t) {
-      OC.setHoles(OC.holes(inst, m) || {});
-      OC.react('sound');
-      if (rec) {
-        rec.ev.push({ m, t });
-        say(`${rec.ev.length} notes heard`);
-        return;
-      }
-      if (src === 'chip') {
-        if (sel >= 0) {
-          snap();
-          if (notes[sel].m === m) {
-            sel = -1;
-            add(m, len);
-          } else {
-            notes[sel].m = m;
-            draw();
-          }
-        } else add(m, len);
-      }
-    }
-    input = new OC.Input({
-      on: onNote,
-      off: (m, s, t) => {
-        if (rec && rec.ev.length) rec.ev[rec.ev.length - 1].e = t;
-      },
-    });
-    function startRec() {
-      stopDemo();
-      sel = -1;
-      rec = { ev: [] };
-      q('[data-a=rec]').textContent = 'Stop recording';
-      say(
-        OC.ear.on
-          ? 'Listening. Play your tune, then tap Stop.'
-          : 'Slide across the ocarina in time, then tap Stop.',
-      );
-    }
-    function endRec() {
-      const e = rec.ev;
-      rec = null;
-      q('[data-a=rec]').textContent = 'Record';
-      if (!e.length) return draw();
-      snap();
-      const got = OC.quantize(e);
-      if (!notes.length) bpm = got.bpm;
-      notes.push(...got.notes);
-      draw(true);
-      say(`${got.notes.filter((n) => n.m != null).length} notes added. Tap any that need fixing.`);
-    }
-    function stopDemo() {
-      demo.forEach((h) => h.kill());
-      demo = [];
-      clearInterval(tm);
-      q('[data-a=hear]').textContent = 'Hear it';
-      input && input.mute(false);
-    }
-    function hear() {
-      if (demo.length) {
-        stopDemo();
-        return draw();
-      }
-      let t = OC.now() + 0.1;
-      const b = 60 / bpm,
-        at = [];
-      input.mute(true);
-      notes.forEach((n, k) => {
-        if (n.m != null) demo.push(OC.blow(n.m, t, n.d * b * 0.94));
-        at.push([t, k]);
-        t += n.d * b;
-      });
-      q('[data-a=hear]').textContent = 'Stop';
-      tm = setInterval(() => {
-        const n = OC.now(),
-          c = at.filter((a) => a[0] <= n).pop();
-        $$('.ed .nt', v).forEach((g) => g.classList.toggle('cur', c && +g.dataset.i === c[1]));
-        if (n > t) {
-          stopDemo();
-          draw();
-        }
-      }, 60);
-    }
-    function take(ns, b, title) {
-      if (!ns.some((n) => n.m != null)) return OC.toast('No notes found in that.');
-      snap();
-      notes.splice(0, notes.length, ...ns);
-      if (b) bpm = Math.max(40, Math.min(240, b));
-      if (title && !name) name = String(title).slice(0, 60);
-      sel = -1;
-      draw();
-      q('.ed').scrollLeft = 0;
-      if (!OC.arrange({ notes, beats: 4 }, inst))
-        OC.toast(
-          'That tune spans more notes than a 12-hole ocarina has. Trim it to one voice or one section.',
-          4200,
-        );
-      else say(`${ns.filter((n) => n.m != null).length} notes in. Tap any to fix lengths.`);
-    }
-    function paste() {
-      OC.sheet(
-        `<h2>Paste or import</h2><p>Paste letter notes from a tab you have, such as G A B C5 or F# Bb. A dash after a note holds it longer.</p><textarea id="mk-txt" placeholder="G A B - A G" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Letter notes"></textarea><button class="a go" data-use>Use these notes</button><label class="a file">Choose a MIDI or MusicXML file<input type="file" id="mk-file" accept=".mid,.midi,.xml,.musicxml,audio/midi"></label>`,
-        (s, shut) => {
-          $('[data-use]', s).onclick = () => {
-            const r = OC.readText($('textarea', s).value);
-            if (!r.length) return OC.toast('Type some letters from A to G first.');
-            shut();
-            take(r);
-          };
-          $('input', s).onchange = async (e) => {
-            const f = e.target.files[0];
-            if (!f) return;
-            try {
-              const r = /xml$/i.test(f.name)
-                ? OC.readMusicXML(await f.text())
-                : OC.readMidi(await f.arrayBuffer());
-              shut();
-              take(r.notes, r.bpm, r.title || f.name.replace(/\.\w+$/, ''));
-            } catch (x) {
-              OC.toast(
-                /^(That|There)/.test(x.message)
-                  ? x.message
-                  : 'That file couldn’t be read. Try a .mid or .musicxml file.',
-                3600,
-              );
-            }
-          };
-        },
-      );
-    }
-    function save() {
-      if (notes.filter((n) => n.m != null).length < 3) return OC.toast('Add at least three notes first.');
-      if (!OC.arrange({ notes, beats: 4 }, inst))
-        return OC.toast('That tune spans more notes than a 12-hole ocarina has.');
-      stopDemo();
-      OC.sheet(
-        `<h2>Name your tune</h2><input type="text" id="mk-name" maxlength="60" value="${esc(name)}" placeholder="Tune name" aria-label="Tune name"><p>Speed: <span class="bv">${bpm}</span> beats a minute</p><input type="range" min="40" max="200" step="2" value="${bpm}" aria-label="Beats a minute"><button class="a go" data-ok>Save</button>`,
-        (s, shut) => {
-          $('input[type=range]', s).oninput = (e) => {
-            bpm = +e.target.value;
-            $('.bv', s).textContent = bpm;
-          };
-          $('#mk-name', s).oninput = (e) => (name = e.target.value);
-          $('#mk-name', s).onkeydown = (e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              $('[data-ok]', s).click();
-            }
-          };
-          $('[data-ok]', s).onclick = () => {
-            const t = {
-              id: old ? old.id : 'my' + Date.now().toString(36),
-              mine: true,
-              t: name.trim() || 'My tune',
-              by: 'Added by you',
-              notes: notes.map((n) => ({ m: n.m, d: n.d })),
-              bpm,
-              beats: 4,
-            };
-            saved = true;
-            OC.store.s.draft = null;
-            OC.store.putTune(t);
-            shut();
-            close();
-            OC.openPlayer(t);
-          };
-        },
-      );
-    }
-    function close() {
-      if (!OC.maker) return;
-      stopDemo();
-      if (!saved && undo.length)
-        OC.store.save({ draft: notes.length ? { id: old ? old.id : null, notes, bpm, t: name } : null });
-      input.dispose();
-      v.remove();
-      OC.maker = null;
-      if (OC.leave) OC.leave();
-    }
-    v.addEventListener('click', (e) => {
-      const g = e.target.closest('.ed .nt'),
-        b = e.target.closest('button');
-      OC.audio();
-      if (g) {
-        const k = +g.dataset.i;
-        sel = sel === k ? -1 : k;
-        if (sel >= 0 && notes[k].m != null) OC.blow(notes[k].m, 0, 0.35, 0.22);
-        return draw();
-      }
-      if (e.target.closest('.ed') && sel >= 0) {
-        sel = -1;
-        return draw();
-      }
-      if (!b) return;
-      if (b.dataset.m) {
-        const m = +b.dataset.m;
-        if (!rec) OC.blow(m, 0, 0.35, 0.24);
-        onNote(m, 'chip', performance.now() / 1000);
-        return;
-      }
-      if (b.dataset.l) {
-        len = +b.dataset.l;
-        if (sel >= 0) {
-          snap();
-          notes[sel].d = len;
-        }
-        draw();
-      } else act(b.dataset.a);
-    });
-    function act(a) {
-      if (a === 'rest') add(null, len);
-      if (a === 'hear' && notes.length) hear();
-      if (a === 'undo' && undo.length) {
-        const p = JSON.parse(undo.pop());
-        notes.splice(0, notes.length, ...p);
-        sel = -1;
-        draw();
-      }
-      if (a === 'del' && notes.length) {
-        snap();
-        notes.splice(sel >= 0 ? sel : notes.length - 1, 1);
-        sel = -1;
-        draw();
-      }
-      if ((a === 'up' || a === 'down') && notes.length) {
-        if (sel < 0) sel = notes.length - 1;
-        const n = notes[sel];
-        if (n.m != null) {
-          snap();
-          n.m += a === 'up' ? 1 : -1;
-          OC.blow(n.m, 0, 0.3, 0.22);
-        }
-        draw();
-      }
-      if (a === 'rec') {
-        if (rec) endRec();
-        else if (OC.ear.on || OC.askedRec) startRec();
-        else {
-          OC.askedRec = 1;
-          OC.sheet(
-            `<h2>Record your tune</h2><p>Play it on your ocarina with the microphone, or slide your finger across the one on screen. Either way the timing is kept.</p><button class="a go" data-mic>Use the microphone</button><button class="a" data-key>Play on screen</button>`,
-            (s, shut) => {
-              $('[data-mic]', s).onclick = async () => {
-                shut();
-                await OC.mic();
-                if (OC.ear.on) startRec();
-              };
-              $('[data-key]', s).onclick = () => {
-                shut();
-                startRec();
-              };
-            },
-          );
-        }
-      }
-      if (a === 'clear' && notes.length) {
-        snap();
-        notes.length = 0;
-        sel = -1;
-        draw();
-      }
-      if (a === 'paste') paste();
-      if (a === 'save') save();
-    }
-    OC.view = { place: () => !rec && !demo.length && draw(), hush: () => stopDemo() };
+/* The tune editor: tap notes in, play them, paste them or import them. */
+import { audio, blow, now } from './audio.js';
+import { Input, ear } from './ear.js';
+import { NOTES, fingering, fullName, isNatural, noteName } from './fingering.js';
+import { readLetters, readMidi, readPlaying } from './import.js';
+import { arrange } from './notation.js';
+import { cover, react, show } from './ocarina.js';
+import { save, saved } from './store.js';
+import { $, $$, dialog, element, escape, toast } from './ui.js';
+
+const LENGTHS = [
+  [0.5, '½'],
+  [1, '1'],
+  [1.5, '1½'],
+  [2, '2'],
+  [3, '3'],
+  [4, '4'],
+];
+const TOO_WIDE =
+  'That tune spans more notes than a 12-hole ocarina has. Trim it to one voice or one section.';
+
+export function maker(song) {
+  /* leaving without saving keeps the work for next time */
+  const start = saved.draft && saved.draft.id === song?.id ? saved.draft : song;
+  let notes = start?.notes ?? [],
+    bpm = start?.bpm ?? 90,
+    name = start?.title ?? '';
+  let selected = -1,
+    length = 1,
+    recording = null,
+    playing = null,
+    sliding = null;
+  const history = [];
+
+  const link = (action, text) => `<button class="link" data-do="${action}">${text}</button>`;
+  const title = song ? 'Edit tune' : 'Add a tune';
+  const el = element(`<div class="page maker"><h1>${title}</h1>
+    <div class="score"></div><p class="say" role="status"></p><div class="slot"></div>
+    <div class="keys" role="group" aria-label="Notes">${NOTES.map((n) => `<button class="${isNatural(n) ? '' : 'pick'}" data-note="${n}" aria-label="Add ${fullName(n)}">${noteName(n)}</button>`).join('')}</div>
+    <div class="row" role="group" aria-label="Note length in beats">${LENGTHS.map(([beats, text]) => `<button class="pick" data-length="${beats}">${text}</button>`).join('')}<button class="pick" data-do="rest">Rest</button></div>
+    <div class="row">${link('hear', '')}${link('undo', 'Undo')}${link('remove', 'Delete')}${link('up', 'Up')}${link('down', 'Down')}</div>
+    <div class="row"><button class="link go" data-do="save">Save</button>${link('record', '')}<button class="link" data-listen></button>${link('paste', 'Paste or import')}${link('clear', 'Clear')}</div></div>`);
+  const score = $('.score', el);
+  const say = (text) => ($('.say', el).textContent = text);
+
+  const input = new Input({
+    start(note, source, time) {
+      if (!fingering(note)) return;
+      cover(fingering(note));
+      react('sound');
+      if (!recording) return;
+      recording.push({ note, start: time });
+      say(`${recording.length} notes heard`);
+    },
+    stop(note, source, time) {
+      if (recording?.length) recording.at(-1).end = time;
+    },
+  });
+
+  /* Change the notes in a way that can be undone. */
+  function edit(change) {
+    history.push(notes);
+    notes = change(notes.map((n) => ({ ...n })));
     draw();
-    OC.maker = { v, notes, take, onNote, startRec, endRec, save, close };
-  };
-  /* Real-time notes to beats: find the beat length that explains the gaps best, then snap. */
-  OC.quantize = (ev) => {
-    const gaps = ev
-      .slice(1)
-      .map((e, i) => e.t - ev[i].t)
-      .filter((g) => g > 0.08);
-    if (!gaps.length) return { bpm: 90, notes: ev.map((e) => ({ m: e.m, d: 1 })) };
-    const L = [0.5, 1, 1.5, 2, 3, 4];
-    let best = null;
-    for (let b = 0.3; b <= 1.1; b += 0.01) {
-      let c = 0;
-      for (const g of gaps) {
-        const r = g / b;
-        c += Math.min(
-          ...L.map(
-            (l) => Math.abs(Math.log2(r / l)) + (l === 1.5 || l === 3 ? 0.05 : 0) + (l === 0.5 ? 0.035 : 0),
-          ),
+  }
+  function draw() {
+    const pitches = notes.filter((n) => n.note).map((n) => n.note);
+    const low = Math.min(...pitches, 76) - 1,
+      high = Math.max(...pitches, 84) + 1;
+    score.innerHTML = notes
+      .map(({ note, length }, i) => {
+        const height = note ? (note - low) / (high - low) : 0.5;
+        return `<button data-index="${i}" class="${i === selected ? 'current' : note ? '' : 'pick'}" style="width: ${Math.max(36, length * 44)}px; bottom: ${height * 65}%" aria-label="${note ? fullName(note) : 'Rest'}, ${length} beats">${note ? noteName(note) : '–'}${length > 1 ? '<i></i>' : ''}</button>`;
+      })
+      .join('');
+    if (selected < 0) score.scrollLeft = score.scrollWidth;
+    else score.children[selected].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (notes[selected]?.note) cover(fingering(notes[selected].note) ?? []);
+    const beats = notes[selected]?.length ?? length;
+    $$('[data-length]', el).forEach((b) =>
+      b.setAttribute('aria-pressed', Number(b.dataset.length) === beats),
+    );
+    $('[data-do=hear]', el).textContent = playing ? 'Stop' : 'Hear it';
+    $('[data-do=record]', el).textContent = recording ? 'Stop recording' : 'Record';
+    if (recording)
+      say(
+        ear.on
+          ? 'Listening. Play your tune, then stop recording.'
+          : 'Slide across the ocarina in time, then stop recording.',
+      );
+    else if (selected >= 0) say('Change this note’s length, or move or delete it');
+    else
+      say(
+        notes.length
+          ? `${pitches.length} notes. Tap any note to change it.`
+          : 'Tap letters to add notes, or press Record and play.',
+      );
+  }
+  const add = (note, length) =>
+    edit((notes) => {
+      if (selected < 0) return [...notes, { note, length }];
+      return notes.toSpliced(++selected, 0, { note, length });
+    });
+
+  function hear() {
+    const beat = 60 / bpm,
+      starts = [];
+    let time = now() + 0.1;
+    selected = -1;
+    playing = { sounds: [] };
+    input.mute(true);
+    for (const { note, length } of notes) {
+      starts.push(time);
+      if (note) playing.sounds.push(blow(note, { at: time, length: length * beat * 0.94 }));
+      time += length * beat;
+    }
+    draw();
+    playing.timer = setInterval(() => {
+      if (now() > time) return stop();
+      const current = starts.findLastIndex((start) => start <= now());
+      [...score.children].forEach((item, i) => item.classList.toggle('current', i === current));
+      score.children[current]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, 60);
+  }
+  function stop() {
+    if (!playing) return;
+    clearInterval(playing.timer);
+    playing.sounds.forEach((sound) => sound.stop());
+    playing = null;
+    input.mute(false);
+    draw();
+  }
+  function record() {
+    if (!recording) {
+      recording = [];
+      selected = -1;
+      return draw();
+    }
+    const played = recording;
+    recording = null;
+    if (!played.length) return draw();
+    const result = readPlaying(played);
+    if (!notes.length) ({ bpm } = result);
+    edit((notes) => [...notes, ...result.tune]);
+  }
+
+  /* Swap in a whole tune. */
+  function take(tune, speed, title) {
+    if (!tune.some((n) => n.note)) return toast('No notes found in that.');
+    if (speed) bpm = Math.max(40, Math.min(200, speed));
+    name ||= title ?? '';
+    selected = -1;
+    edit(() => tune);
+    score.scrollLeft = 0;
+    if (!arrange({ notes })) toast(TOO_WIDE);
+  }
+  function paste() {
+    const box =
+      dialog(`<h2>Paste or import</h2><p>Paste letter notes from a tab you have, such as G A B C5 or F# Bb. A dash after a note holds it longer.</p>
+      <textarea placeholder="G A B - A G" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Letter notes"></textarea><button class="link go">Use these notes</button>
+      <label class="link">Choose a MIDI file<input type="file" accept=".mid,.midi,audio/midi"></label>`);
+    $('.go', box).onclick = () => {
+      const tune = readLetters($('textarea', box).value);
+      if (!tune.length) return toast('Type some letters from A to G first.');
+      box.close();
+      take(tune);
+    };
+    $('input', box).onchange = async ({ target: { files } }) => {
+      try {
+        const { tune, bpm } = readMidi(await files[0].arrayBuffer());
+        box.close();
+        take(tune, bpm, files[0].name.replace(/\.\w+$/, ''));
+      } catch (error) {
+        toast(
+          error instanceof RangeError ? 'That file couldn’t be read. Try another MIDI file.' : error.message,
         );
       }
-      c = c / gaps.length + Math.abs(Math.log2(b / 0.6)) * 0.05;
-      if (!best || c < best.c) best = { b, c };
-    }
-    const snap = (g) =>
-        L.reduce(
-          (a, l) => (Math.abs(Math.log2(g / best.b / l)) < Math.abs(Math.log2(g / best.b / a)) ? l : a),
-          1,
-        ),
-      out = [];
-    ev.forEach((e, i) => {
-      const nx = ev[i + 1],
-        g = nx ? nx.t - e.t : (e.e || e.t + best.b) - e.t;
-      let d = snap(Math.max(0.12, g));
-      if (nx && e.e && g > best.b * 1.8 && e.e - e.t < g * 0.5) {
-        const s = snap(Math.max(0.12, e.e - e.t));
-        if (s < d) {
-          out.push({ m: e.m, d: s }, { m: null, d: d - s });
-          return;
-        }
-      }
-      out.push({ m: e.m, d });
+    };
+  }
+  function store() {
+    if (notes.filter((n) => n.note).length < 3) return toast('Add at least three notes first.');
+    if (!arrange({ notes })) return toast(TOO_WIDE);
+    const box =
+      dialog(`<h2>Name your tune</h2><input type="text" maxlength="60" value="${escape(name)}" placeholder="Tune name" aria-label="Tune name">
+      <label><b>${bpm}</b> beats a minute<input type="range" min="40" max="200" step="2" value="${bpm}"></label><button class="link go">Save</button>`);
+    const [text, speed] = $$('input', box);
+    speed.oninput = () => ($('b', box).textContent = speed.value);
+    text.onkeydown = ({ key }) => key === 'Enter' && $('.go', box).click();
+    $('.go', box).onclick = () => {
+      const tune = {
+        id: song?.id ?? `my-${Date.now()}`,
+        mine: true,
+        title: text.value.trim() || 'My tune',
+        by: 'Added by you',
+        notes,
+        bpm: Number(speed.value),
+      };
+      saved.tunes = [tune, ...saved.tunes.filter((other) => other.id !== tune.id)];
+      saved.draft = null;
+      history.length = 0;
+      save();
+      location.hash = `#/song/${tune.id}`;
+    };
+  }
+
+  const shift = (by) => () => {
+    if (selected < 0) selected = notes.length - 1;
+    if (!notes[selected]?.note) return;
+    edit((notes) => {
+      notes[selected].note += by;
+      return notes;
     });
-    return { bpm: Math.round(60 / best.b), notes: out };
+    blow(notes[selected].note, { length: 0.3, volume: 0.22 });
   };
-})();
+  const ACTIONS = {
+    record,
+    paste,
+    save: store,
+    up: shift(1),
+    down: shift(-1),
+    hear: () => (playing ? stop() : notes.length && hear()),
+    rest: () => add(null, length),
+    undo() {
+      if (!history.length) return;
+      notes = history.pop();
+      selected = -1;
+      draw();
+    },
+    remove() {
+      if (!notes.length) return;
+      const index = selected < 0 ? notes.length - 1 : selected;
+      selected = -1;
+      edit((notes) => notes.toSpliced(index, 1));
+    },
+    clear() {
+      selected = -1;
+      if (notes.length) edit(() => []);
+    },
+  };
+  el.addEventListener('click', ({ target }) => {
+    const { do: action, note, length: beats, index } = target.closest('button')?.dataset ?? {};
+    audio();
+    if (action !== 'hear') stop();
+    if (action) ACTIONS[action]();
+    else if (note) {
+      blow(Number(note), { length: 0.35, volume: 0.24 });
+      cover(fingering(Number(note)));
+      add(Number(note), length);
+    } else if (beats) {
+      length = Number(beats);
+      if (selected < 0) draw();
+      else
+        edit((notes) => {
+          notes[selected].length = length;
+          return notes;
+        });
+    } else if (target.closest('.score')) {
+      selected = index === undefined || Number(index) === selected ? -1 : Number(index);
+      if (notes[selected]?.note) blow(notes[selected].note, { length: 0.35, volume: 0.22 });
+      draw();
+    }
+  });
+
+  return {
+    el,
+    title,
+    open() {
+      const scale = NOTES.filter(isNatural);
+      show(
+        { tilt: 58, turn: 0, width: 0.9, y: 0.48 },
+        {
+          press(along) {
+            audio();
+            const note = scale[Math.round(along * (scale.length - 1))];
+            if (note !== sliding) input.press(note);
+            sliding = note;
+          },
+          release() {
+            sliding = null;
+            input.release();
+          },
+        },
+      );
+      cover(fingering(79));
+      draw();
+    },
+    microphone: draw,
+    close() {
+      stop();
+      input.close();
+      if (!history.length) return;
+      saved.draft = notes.length ? { id: song?.id, notes, bpm, title: name } : null;
+      save();
+    },
+  };
+}

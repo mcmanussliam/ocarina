@@ -1,18 +1,18 @@
-/* One column of text and links, like mcmanussliam.com. The ocarina is the only thing in colour. */
+/* One column of text and links, to match mcmanussliam.com. The ocarina is the only thing in colour. */
 @font-face {
   font-family: 'Instrument Sans';
   src: url('../fonts/instrument-sans.woff2') format('woff2');
-  font-weight: 400 700;
+  font-weight: 400 600;
   font-display: swap;
 }
 :root {
-  --bg: #101110;
+  --back: #101110;
   --ink: #fff;
   --soft: #9ba09b;
   --fill: #1b1d1b;
   --head: 64px;
   color-scheme: dark;
-  background: var(--bg);
+  background: var(--back);
   color: var(--ink);
   font:
     16px/1.5 'Instrument Sans',
@@ -22,23 +22,15 @@
 }
 * {
   box-sizing: border-box;
+  margin: 0;
+  padding: 0;
   -webkit-tap-highlight-color: transparent;
 }
 [hidden] {
   display: none !important;
 }
 body {
-  margin: 0;
   overflow-x: hidden;
-}
-h1,
-h2,
-p,
-ul,
-dl,
-dd {
-  margin: 0;
-  padding: 0;
 }
 h1 {
   font-size: clamp(1.8rem, 7vw, 2.25rem);
@@ -47,6 +39,7 @@ h1 {
   letter-spacing: -0.045em;
 }
 h2 {
+  margin-top: 2rem;
   font-size: inherit;
   font-weight: 600;
 }
@@ -55,7 +48,6 @@ small {
   color: var(--soft);
 }
 button {
-  padding: 0;
   border: 0;
   background: none;
   color: inherit;
@@ -64,30 +56,28 @@ button {
   cursor: pointer;
   touch-action: manipulation;
 }
-:focus {
-  outline: none;
-}
 :focus-visible {
   outline: 1px solid var(--ink);
   outline-offset: 4px;
 }
-[tabindex='-1']:focus-visible {
+dialog :focus-visible[tabindex='-1'] {
   outline: none;
 }
 
-/* Links and actions are underlined. A choice, such as a page or a mode, is white when it is the current one. */
+/* Links and actions are underlined. A choice is white when it's the current one. */
 a,
-.a {
+.link {
   color: inherit;
   text-decoration: underline 1px;
   text-underline-offset: 0.22em;
 }
-a:hover,
-.a:hover {
+:is(a, .link):hover {
   text-decoration-thickness: 2px;
 }
-.a {
+.link {
+  display: inline-block;
   min-height: 44px;
+  line-height: 44px;
   white-space: nowrap;
 }
 .go {
@@ -99,24 +89,15 @@ nav a {
   color: var(--soft);
   text-decoration: none;
 }
-.pick:hover,
-.pick[aria-pressed='true'],
-nav a:hover,
-nav a[aria-current] {
+.pick:is(:hover, [aria-pressed='true']),
+nav a:is(:hover, [aria-current='page']) {
   color: var(--ink);
-  text-decoration: none;
 }
-p .go {
-  display: inline-block;
-  padding: 0.65rem 0;
-  margin: -0.65rem 0;
-}
-.acts {
+.row {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.5rem;
 }
-
 nav,
 .page {
   position: relative;
@@ -128,31 +109,16 @@ nav,
 nav {
   display: flex;
   gap: 1.5rem;
-  height: calc(var(--head) + env(safe-area-inset-top, 0px));
-  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(var(--head) + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
   align-items: center;
-}
-nav a {
-  display: flex;
-  align-items: center;
-}
-.skip {
-  position: fixed;
-  left: 1.5rem;
-  top: -4rem;
-  z-index: 90;
-  padding: 0.5rem;
-  background: var(--bg);
-}
-.skip:focus {
-  top: 0.5rem;
+  line-height: 44px;
 }
 
 /* Tapping and holding play the ocarina, so they mustn't select text or open the phone's menu. */
 #stage,
-nav,
 button,
-.ed {
+nav {
   -webkit-user-select: none;
   user-select: none;
 }
@@ -169,119 +135,86 @@ button,
   }
 }
 
-/* The ocarina is drawn behind the page, wherever a .slot is. */
+/* The ocarina is drawn behind the page, wherever the .slot is. */
 #under,
 #stage,
-#tags {
+#labels {
   position: absolute;
   inset: 0 0 auto;
   height: max(100svh, 700px);
   overflow: hidden;
+  pointer-events: none;
 }
 #under {
   z-index: 1;
-  pointer-events: none;
 }
 #stage {
   z-index: 2;
+  pointer-events: auto;
 }
-#tags {
+#labels {
   z-index: 3;
-  pointer-events: none;
 }
-#stage canvas {
+canvas {
   display: block;
   width: 100%;
   height: 100%;
   touch-action: pan-y;
 }
-main {
-  position: relative;
-  z-index: 4;
+#labels span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.page {
+  padding-bottom: 4rem;
   pointer-events: none;
 }
-main :is(a, button, input, textarea, .ed, .notes) {
+.page :is(a, button, .score, .keys) {
   pointer-events: auto;
 }
 .slot {
   min-height: 0;
   height: min(46svh, 60vw, 400px);
 }
-.tag {
-  position: absolute;
-  left: 0;
-  top: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  will-change: transform;
-}
-.flat {
-  width: min(100%, 560px);
-  margin: 20vh auto 0;
-  display: block;
+.page > p {
+  margin-top: 0.75rem;
 }
 
 /* Home */
-.page {
-  padding-bottom: 4rem;
-}
-.page > p,
-.intro {
-  margin-top: 0.75rem;
-}
-section > h2,
-.page > h2 {
-  margin-top: 2rem;
-}
 .list {
-  margin-top: 0.25rem;
   list-style: none;
 }
 .list li {
   display: flex;
-  gap: 0 0.75rem;
+  gap: 0.75rem;
   align-items: baseline;
+  color: var(--soft);
 }
 .list a {
-  padding: 0.5rem 0;
   flex: none;
+  padding: 0.5rem 0;
+  color: var(--ink);
 }
-.list span {
-  color: var(--soft);
-}
-.list .done {
+.list span:last-child {
+  flex: none;
   margin-left: auto;
   color: var(--ink);
-  flex: none;
 }
 footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.5rem;
   margin-top: 2rem;
-}
-footer a {
-  padding: 0.6rem 0;
-}
-footer p {
-  color: var(--soft);
-  padding: 0.6rem 0;
-  flex-basis: 100%;
 }
 
 /* Playing freely, and the fingering chart */
-.giant {
+.letter {
   position: absolute;
-  left: 0;
   top: 0;
+  left: 0;
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.05em;
-}
-.giant span {
-  display: block;
-  transform: translate(-50%, -50%);
 }
 .free .slot {
   height: min(62svh, 100vw, 560px);
@@ -294,176 +227,156 @@ footer p {
 }
 .chart button {
   display: grid;
-  justify-items: center;
   gap: 0.25rem;
   color: var(--soft);
+  text-align: center;
 }
-.chart button:hover,
-.chart .now {
+.chart :is(:hover, .current) {
   color: var(--ink);
 }
-.mini {
+.drawing {
   display: block;
   width: 100%;
   height: 62px;
-}
-.mini .mb {
   fill: #2c62b6;
 }
-.mini .c {
+.drawing .covered {
   fill: #fff;
 }
-.mini .o {
+.drawing .open {
   fill: #06101f;
 }
 
-/* A song, a lesson and the end of a song each fill the screen once. */
-.one {
-  height: calc(100svh - var(--head) - env(safe-area-inset-top, 0px));
-  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+/* Songs and lessons fill the screen once, without scrolling. */
+.full {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  height: calc(100svh - var(--head) - env(safe-area-inset-top));
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
 }
-.one .slot {
+.full .slot {
   height: auto;
 }
-[data-page='one'] #stage canvas {
-  touch-action: none;
-}
-[data-page='one'] :is(#stage, #under, #tags) {
+.fixed :is(#stage, #under, #labels) {
   height: 100svh;
 }
+.fixed canvas {
+  touch-action: none;
+}
+
+/* A song */
 .song {
   grid-template-rows: auto minmax(90px, 24%) auto minmax(0, 1fr) auto;
 }
 .song header {
   display: flex;
-  gap: 0 0.75rem;
+  gap: 0.75rem;
   align-items: baseline;
+  line-height: 44px;
+  white-space: nowrap;
+}
+.song header > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .song h1 {
   font-size: inherit;
-  letter-spacing: 0;
   line-height: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 0 1 auto;
+  letter-spacing: 0;
+}
+.song small {
+  flex: 0 99 auto;
 }
 .song header .pick {
-  margin-left: auto;
-  white-space: nowrap;
   flex: none;
-}
-.song header small {
-  flex: 0 99 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin-left: auto;
 }
 .words {
   min-height: 3.5rem;
   text-align: center;
 }
-.how {
+.lead {
   font-size: 1.25rem;
   font-weight: 600;
 }
-.nx {
-  color: var(--soft);
+.more {
   min-height: 1.5rem;
+  color: var(--soft);
 }
-.nx.bad {
+.more.wrong {
   color: var(--ink);
 }
-.tools .acts {
+.tools .row {
   justify-content: center;
 }
-.n {
+
+/* The tune drifting past */
+.note {
   position: absolute;
-  left: 0;
   top: 0;
-  width: 0;
-  height: 0;
-  will-change: transform, opacity;
+  left: 0;
 }
-.n b {
+.note b {
   position: absolute;
   transform: translate(-50%, -50%);
-  font-weight: 600;
   font-size: 150px;
+  font-weight: 600;
   line-height: 1;
   letter-spacing: -0.05em;
-  white-space: nowrap;
 }
-.n i {
+.note i {
   display: none;
   position: absolute;
-  left: 78px;
   top: -2px;
+  left: 78px;
   width: 100px;
   height: 6px;
   transform-origin: 0 50%;
   background: var(--ink);
   opacity: 0.35;
 }
-.n.cur i {
+.note.current i {
   display: block;
 }
-.air {
-  position: absolute;
-  inset: 0;
+.note.missed b {
+  text-decoration: line-through 6px;
 }
-.air.ease .n {
+.smooth .note {
   transition:
     transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1),
     opacity 0.3s;
 }
-.n.no b {
-  text-decoration: line-through;
-  text-decoration-thickness: 6px;
-}
-.veil .n:not(.ok):not(.no):not(.peek) b {
-  font-size: 0;
-}
-.veil .n:not(.ok):not(.no):not(.peek) b::before {
-  content: '';
-  display: block;
+.veiled .note:not(.shown) b {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--ink);
+  font-size: 0;
+}
+.waiting {
+  opacity: 0.1;
 }
 .dot {
   position: absolute;
-  left: 0;
-  top: 0;
+  top: -5px;
+  left: -5px;
   width: 10px;
   height: 10px;
-  margin: -5px;
   border-radius: 50%;
   background: var(--ink);
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-.dot.live {
-  opacity: 1;
 }
 .count {
   position: absolute;
-  left: 0;
   top: 0;
+  left: 0;
   font-size: 150px;
   font-weight: 600;
   line-height: 1;
 }
-.les,
-.fin {
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-.txt h1 {
-  margin: 0.25rem 0 0.75rem;
+
+/* Lessons, and the end of a song */
+.full h1 + p {
+  margin: 0.75rem 0;
 }
 .say {
   min-height: 1.5rem;
@@ -475,7 +388,6 @@ footer p {
   gap: 0.9rem;
   align-items: baseline;
   min-height: 4rem;
-  margin-bottom: 0.5rem;
   color: var(--soft);
   font-size: 1.5rem;
   font-weight: 600;
@@ -484,174 +396,143 @@ footer p {
 .letters i {
   font-style: normal;
 }
-.letters .cur {
-  font-size: 3.75rem;
+.letters .current {
   color: var(--ink);
-  letter-spacing: -0.04em;
+  font-size: 3.75rem;
 }
 .meter {
   height: 2px;
   margin-top: 1rem;
-  background: var(--fill);
+  background: #282c28;
 }
 .meter i {
   display: block;
-  height: 100%;
   width: 0;
+  height: 100%;
   background: var(--ink);
-}
-.fin p {
-  margin: 0.75rem 0;
 }
 
 /* The tune editor */
 .maker .slot {
   height: min(32svh, 60vw, 280px);
 }
-.ed {
-  height: 150px;
-  margin-top: 0.5rem;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-.ed svg {
-  display: block;
-}
-.nt {
-  cursor: pointer;
-}
-.nt text {
-  font:
-    600 24px 'Instrument Sans',
-    sans-serif;
-  text-anchor: middle;
-  fill: var(--ink);
-}
-.nt .hit {
-  fill: transparent;
-}
-.nt .u {
-  fill: #555;
-}
-.nt.cur .hit {
-  fill: var(--ink);
-}
-.nt.cur text {
-  fill: var(--bg);
-}
 .maker .say {
   margin: 0.25rem 0;
   font-weight: 400;
   color: var(--soft);
 }
-.notes {
+.score,
+.keys {
   display: flex;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.notes button {
+.score {
+  height: 150px;
+  margin-top: 0.5rem;
+}
+.score button {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  flex: none;
+  align-items: center;
+  align-self: end;
+  height: 44px;
+  padding: 0 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+.score .current {
+  background: var(--ink);
+  color: var(--back);
+}
+.score i {
+  flex: 1;
+  height: 3px;
+  background: #555;
+}
+.keys button {
   flex: 1 0 1.9rem;
   min-height: 44px;
   text-align: center;
 }
-.notes .b {
-  color: var(--soft);
-}
-.lens {
-  display: flex;
-  gap: 0 min(1.25rem, 3.5vw);
-}
-.lens .pick {
-  min-width: 1.5rem;
+.maker .row .pick {
+  min-width: 1rem;
 }
 
-/* Dialogs */
-.shade {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 1.5rem;
+/* Dialogs and messages */
+dialog {
+  width: min(30rem, 100vw - 3rem);
+  max-height: calc(100svh - 3rem);
+  margin: auto;
+  border: 0;
+  background: var(--fill);
+  color: inherit;
+}
+dialog::backdrop {
   background: #101110d9;
 }
-.sheet {
-  width: min(30rem, 100%);
-  max-height: calc(100svh - 3rem);
-  overflow-y: auto;
+dialog > div {
   padding: 1.5rem;
-  background: var(--fill);
 }
-.sheet > h2 {
+dialog h2 {
+  margin: 0;
   font-size: 1.5rem;
-  letter-spacing: -0.045em;
   line-height: 1.2;
+  letter-spacing: -0.045em;
 }
-.sheet > p {
+dialog p {
   margin: 0.5rem 0 1rem;
 }
-.sheet > .a {
+dialog .link,
+dialog label {
   display: block;
 }
-.set {
-  display: flex;
-  gap: 1rem;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 0.5rem;
-}
-.set small {
-  display: block;
-}
-input[type='text'],
+input,
 textarea {
+  display: block;
   width: 100%;
   margin: 0.5rem 0;
   padding: 0.75rem;
   border: 0;
   border-radius: 0;
-  background: var(--bg);
+  background: var(--back);
   color: inherit;
   font: inherit;
-  -webkit-appearance: none;
   appearance: none;
 }
 textarea {
-  display: block;
   min-height: 6rem;
   resize: vertical;
 }
-::placeholder {
-  color: var(--soft);
-  opacity: 1;
-}
 input[type='range'] {
-  width: 100%;
   height: 44px;
-  accent-color: #fff;
+  margin: 0;
+  padding: 0;
+  background: none;
+  accent-color: var(--ink);
+  appearance: auto;
 }
-.file input {
+input[type='file'] {
   position: absolute;
-  opacity: 0;
   width: 1px;
-  height: 1px;
-}
-.file {
-  padding: 0.6rem 0;
-  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 .toast {
   position: fixed;
-  z-index: 70;
+  z-index: 5;
+  bottom: calc(2rem + env(safe-area-inset-bottom));
   left: 50%;
-  bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   width: max-content;
   max-width: min(88vw, 28rem);
+  margin: 0;
   padding: 0.75rem 1rem;
   background: var(--ink);
-  color: var(--bg);
+  color: var(--back);
   text-align: center;
 }
 
@@ -659,59 +540,55 @@ input[type='range'] {
   :root {
     --head: 44px;
   }
-  .words {
-    min-height: 3rem;
-  }
-  .how {
-    font-size: 1.1rem;
-  }
-  .one {
+  .full {
     padding-bottom: 0.25rem;
   }
-  .txt h1 {
+  .full h1 {
     font-size: 1.5rem;
   }
+  .song h1 {
+    font-size: inherit;
+  }
+  .full h1 + p,
   .say {
     margin: 0.25rem 0;
   }
   .letters {
     min-height: 2.75rem;
   }
-  .letters .cur {
+  .letters .current {
     font-size: 2.6rem;
   }
 }
-/* A phone on its side: words on the left, ocarina on the right. */
+/* A phone on its side: words on the left, ocarina on the right */
 @media (max-height: 520px) and (orientation: landscape) {
   nav,
   .page {
     max-width: none;
   }
-  .one {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .full {
+    grid-template: minmax(0, 1fr) / 1fr 1fr;
     column-gap: 1.5rem;
+    align-items: center;
+  }
+  .full .slot {
+    order: 1;
+    height: 100%;
   }
   .song {
     grid-template-rows: auto minmax(0, 1fr) auto auto;
+    align-items: stretch;
   }
   .song :is(header, .tools) {
-    grid-column: 1/-1;
+    grid-column: 1 / -1;
   }
   .song .slot {
-    grid-area: 2/2/4;
+    grid-area: 2 / 2 / 4;
   }
   .tools {
     display: flex;
-    justify-content: space-between;
-  }
-  .les,
-  .fin {
-    grid-template-rows: minmax(0, 1fr);
-    align-items: center;
-  }
-  :is(.les, .fin) .slot {
     order: 2;
-    height: 100%;
+    justify-content: space-between;
   }
 }
 @media (prefers-reduced-motion: reduce) {

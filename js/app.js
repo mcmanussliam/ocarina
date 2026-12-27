@@ -1,402 +1,298 @@
-/* The three pages, and which one the address bar is on. */
-(function () {
-  const OC = window.OC,
-    { $, $$, esc } = OC,
-    S = () => OC.store.s,
-    I12 = '12',
-    main = $('#main');
-  let tab = null,
-    tabName = 'learn',
-    quiet = false,
-    here = null;
+/* The front page, the Play page, and which page the address asks for. */
+import { audio, blow, chime, pluck } from './audio.js';
+import { Input, ear, toggleMicrophone } from './ear.js';
+import {
+  NOTES,
+  capital,
+  drawing,
+  fingering,
+  fullName,
+  isNatural,
+  noteFor,
+  noteName,
+  shape,
+} from './fingering.js';
+import { drill, lessons } from './lessons.js';
+import { lesson } from './lesson.js';
+import { maker } from './maker.js';
+import { arrange } from './notation.js';
+import { cover, covered, react, setSlot, show } from './ocarina.js';
+import { player, warmUp } from './player.js';
+import { COURSE, allSongs, findSong, level, nextStep, step } from './songs.js';
+import { hardMoves, save, saved } from './store.js';
+import { $, $$, dialog, element, escape, toast } from './ui.js';
 
-  const lesson = (id) => (id.startsWith('L:') ? OC.LESSONS[id.slice(2)] : null);
-  const title = (id) => (lesson(id) || OC.song(id)).t;
-  const address = (id) => (lesson(id) ? '#/lesson/' + id.slice(2) : '#/song/' + id);
-  const done = (id) => (lesson(id) ? !!S().done[id.slice(2)] : !!((S().fe[id] || 0) & 1));
-  const stops = () => OC.PATH.flatMap((r) => r.items);
-  const songById = (id) => S().tunes.find((t) => t.id === id) || OC.song(id);
-  OC.nextStop = (from) => {
-    const s = stops(),
-      k = s.indexOf(from);
-    return s.slice(k + 1).find((x) => !done(x)) || s.find((x) => !done(x) && x !== from) || null;
+/* ---- the ocarina as an instrument ---- */
+
+/* Tap a hole to move one finger, hold the body to blow, or slide across it for a run. */
+function instrument(input, changed = () => {}) {
+  const scale = NOTES.filter(isNatural);
+  const play = (note) => {
+    if (note === input.pressed) return;
+    input.press(note);
+    cover(fingering(note));
+    changed(note);
   };
-  OC.openStop = (id) => (lesson(id) ? OC.openLesson(id.slice(2)) : OC.openPlayer(OC.song(id)));
+  return {
+    hole(hole) {
+      audio();
+      cover(covered.has(hole) ? [...covered].filter((other) => other !== hole) : [...covered, hole]);
+      const note = noteFor(covered);
+      if (note) blow(note, { length: 0.55, volume: 0.26 });
+      else pluck(60, { volume: 0.04 });
+      changed(note);
+    },
+    press(along, sliding) {
+      audio();
+      const note = sliding ? scale[Math.round(along * (scale.length - 1))] : noteFor(covered);
+      if (note) play(note);
+      else react('bad');
+    },
+    release: () => input.release(),
+  };
+}
 
-  /* the ocarina as an instrument: toggle holes, hold to blow, slide across for a run */
-  function playable(input, show) {
-    let set = { ...OC.holes(I12, 79) },
-      cur = null;
-    const nat = Object.keys(OC.INST[12].map)
-      .map(Number)
-      .filter(OC.isNat)
-      .sort((a, b) => a - b);
-    const put = (m) => {
-      set = { ...OC.holes(I12, m) };
-      OC.setHoles(set);
-    };
-    const o = {
-      hole(x) {
-        OC.audio();
-        if (set[x]) delete set[x];
-        else set[x] = 1;
-        OC.setHoles(set);
-        const m = OC.noteFromHoles(I12, set);
-        if (cur != null) {
-          if (m != null && m !== cur) {
-            cur = m;
-            const keep = { ...set };
-            input.padOn(m);
-            set = keep;
-          }
-          show(m);
-          return;
-        }
-        if (m != null) {
-          OC.blow(m, 0, 0.55, 0.26);
-          OC.react('sound');
-        } else OC.pluck(60, OC.now(), 0.04);
-        show(m);
-      },
-      press(u, glide) {
-        OC.audio();
-        const m = glide ? nat[Math.round(u * (nat.length - 1))] : OC.noteFromHoles(I12, set);
-        if (m == null) {
-          show(null);
-          return OC.react('bad');
-        }
-        if (m === cur) return;
-        cur = m;
-        input.padOn(m);
-      },
-      release() {
-        cur = null;
-        input.padOff();
-        OC.react('breath', 0);
-      },
-      body() {},
-    };
-    put(79);
-    return { o, put };
+/* ---- the front page ---- */
+
+function home() {
+  const next = nextStep(),
+    begun = COURSE.some((part) => part.steps.some((path) => step(path).state));
+  const item = (path, { title, about = '', state = '' }) =>
+    `<li><a href="#/${path}">${escape(title)}</a><span>${escape(about)}</span><span>${state}</span></li>`;
+  const section = (name, items) => `<h2>${name}</h2><ul class="list">${items.join('')}</ul>`;
+  const el = element(`<div class="page"><div class="slot"></div>
+    <h1>Ocarina</h1><p>Learn the 12-hole, one tune at a time.</p>
+    ${next ? `<a class="link go" href="#/${next}">${begun ? `Carry on with ${escape(step(next).title)}` : 'Start with how to hold it'}</a>` : ''}
+    ${COURSE.map(({ name, steps }) =>
+      section(
+        name,
+        steps.map((path) => item(path, step(path))),
+      ),
+    ).join('')}
+    ${section('Practice', [item('warm-up', { title: 'Warm-up', about: 'The moves you find hardest' }), item('drill', { title: 'Fingering drill', about: 'Eight notes, as fast as you can' })])}
+    ${section('Your tunes', [...saved.tunes.map(({ id, title }) => item(`song/${id}`, { title, state: level(id) })), item('add', { title: saved.draft && !saved.draft.id ? 'Carry on with your tune' : 'Add a tune', about: 'Tap it, play it, paste it or import it' })])}
+    <footer class="row"><a class="link" href="https://mcmanussliam.com/">Liam McManus</a><a class="link" href="https://github.com/mcmanussliam/ocarina">Source</a></footer></div>`);
+  const input = new Input({
+    start(note) {
+      if (fingering(note)) cover(fingering(note));
+      react('sound');
+    },
+  });
+  return {
+    el,
+    open() {
+      show({ tilt: 38, turn: -0.5, width: 0.95, y: 0.48 }, instrument(input));
+      cover(fingering(79));
+    },
+    close: () => input.close(),
+  };
+}
+
+/* ---- playing freely ---- */
+
+/* The song whose opening matches the last few notes, in any key. */
+function recognise(played) {
+  const jumps = (notes) =>
+    notes
+      .slice(1)
+      .map((note, i) => note - notes[i])
+      .join();
+  return allSongs().find((song) => {
+    const opening = arrange(song)
+      .notes.slice(0, 8)
+      .map((n) => n.note);
+    return opening.length >= 6 && jumps(played.slice(-opening.length)) === jumps(opening);
+  });
+}
+const HINTS = [
+  'Hold the ocarina to blow.',
+  'Slide across it for a run.',
+  'Tap a hole to move one finger.',
+  'Play a tune you know and I’ll name it.',
+];
+
+function free() {
+  const chart = NOTES.map(
+    (note) =>
+      `<button data-note="${note}" aria-label="${fullName(note)}: ${shape(note)}">${drawing(note)}${capital(fullName(note))}</button>`,
+  ).join('');
+  const el = element(`<div class="page free"><div class="slot"></div>
+    <p class="hint" role="status"></p><div class="row"><button class="link" data-listen></button><button class="link" data-match>Match my ocarina</button></div>
+    <h2>Fingerings</h2><p>White holes are covered. Sharps can vary by maker, so check the chart that came with yours.</p><div class="chart">${chart}</div></div>`);
+  const letter = element('<div class="letter"></div>'),
+    slot = $('.slot', el);
+  let played = [],
+    hints = 0,
+    quiet;
+
+  function hint(text) {
+    $('.hint', el).textContent = text;
+    clearTimeout(quiet);
+    quiet = setTimeout(() => hint(HINTS[++hints % HINTS.length]), 5000);
   }
-
-  /* ---- the front page: the ocarina, then every lesson and song in order ---- */
-  function learn() {
-    const next = OC.nextStop(null),
-      any = stops().some(done);
-    const item = (href, name, about, state) =>
-      `<li><a href="${href}">${esc(name)}</a><span>${esc(about)}</span>${state ? `<span class="done">${state}</span>` : ''}</li>`;
-    const course = (id) => {
-      const L = lesson(id);
-      return item(
-        address(id),
-        title(id),
-        L ? L.sub : OC.song(id).by,
-        L ? (done(id) ? 'Done' : '') : OC.LEVEL[OC.level(id)],
+  function mark(note) {
+    letter.textContent = note ? noteName(note) : '';
+    $$('.chart button', el).forEach((b) => b.classList.toggle('current', Number(b.dataset.note) === note));
+    hint(note ? `${capital(fullName(note))}.` : 'Not a note yet.');
+  }
+  const input = new Input({
+    start(note) {
+      if (!fingering(note)) return;
+      cover(fingering(note));
+      mark(note);
+      react('sound');
+      played = [...played.slice(-7), note];
+      const song = recognise(played);
+      if (!song) return;
+      played = [];
+      react('spin');
+      react('pop');
+      chime();
+      toast(`That’s ${song.title}.`);
+    },
+    hear(pitch) {
+      if (pitch === null || input.heard === null) return;
+      const off = pitch - input.heard;
+      hint(
+        Math.abs(off) < 0.15
+          ? `${capital(fullName(input.heard))}, in tune.`
+          : off < 0
+            ? 'A little more air.'
+            : 'A little less air.',
       );
-    };
-    const mine = (t) => item('#/song/' + t.id, t.t, '', OC.LEVEL[OC.level(t.id)]);
-    const v = OC.el(`<div class="view page home"><div class="slot"></div>
-      <h1>Ocarina</h1><p>Learn the 12-hole, one tune at a time.</p>
-      ${next ? `<p><a class="go" href="${address(next)}">${any ? 'Carry on with ' + esc(title(next)) : 'Start with how to hold it'}</a></p>` : ''}
-      ${OC.PATH.map((r) => `<section><h2>${r.name}</h2><ul class="list">${r.items.map(course).join('')}</ul></section>`).join('')}
-      <section><h2>Practice</h2><ul class="list">${item('#/warm-up', 'Warm-up', 'The moves you find hardest')}${item('#/drill', 'Fingering drill', 'Eight notes, as fast as you can')}</ul></section>
-      <section><h2>Your tunes</h2><ul class="list">${S().tunes.map(mine).join('')}${item('#/add', S().draft && !S().draft.id ? 'Carry on with your tune' : 'Add a tune', 'Tap it, play it, paste it or import it')}</ul></section>
-      <footer><a href="https://mcmanussliam.com/">Liam McManus</a><a href="https://github.com/mcmanussliam/ocarina">Source</a></footer></div>`);
-    const input = new OC.Input({
-        on: (m) => {
-          P.put(m);
-          OC.react('sound');
-        },
-      }),
-      P = playable(input, () => {});
-    return {
-      v,
-      after() {
-        OC.under();
-        OC.pose({ e: 38, y: -0.5, w: 0.95, cy: 0.48 }, P.o);
-        P.put(79);
-      },
-      off: () => input.dispose(),
-    };
-  }
+    },
+  });
+  el.addEventListener('click', ({ target }) => {
+    if (target.closest('[data-match]')) return match();
+    const note = Number(target.closest('[data-note]')?.dataset.note);
+    if (!note) return;
+    blow(note, { length: 0.7, volume: 0.28 });
+    cover(fingering(note));
+    mark(note);
+    react('sound');
+  });
+  const microphone = () => {
+    $('[data-match]', el).hidden = !ear.on;
+    hint(ear.on ? 'Listening. Play any note.' : HINTS[0]);
+  };
+  return {
+    el,
+    title: 'Play',
+    microphone,
+    open() {
+      $('#under').append(letter);
+      new ResizeObserver(() => {
+        const top = $('#under').getBoundingClientRect().top,
+          r = slot.getBoundingClientRect();
+        letter.style.transform = `translate(${r.left + r.width / 2}px, ${r.top - top + r.height * 0.2}px) translate(-50%, -50%)`;
+        letter.style.fontSize = `${Math.min(r.height * 0.42, r.width * 0.5)}px`;
+      }).observe(slot);
+      show({ tilt: 56, turn: 0, width: 0.8, y: 0.69 }, instrument(input, mark));
+      cover(fingering(79));
+      mark(79);
+      microphone();
+    },
+    close() {
+      clearTimeout(quiet);
+      input.close();
+    },
+  };
+}
 
-  /* ---- play freely ---- */
-  OC.recognise = (seq, inst) => {
-    const iv = seq.slice(1).map((m, i) => m - seq[i]);
-    let best = null;
-    for (const s of [...S().tunes, ...OC.SONGS]) {
-      const a = OC.arrange(s, inst);
-      if (!a) continue;
-      const n = Math.max(6, Math.min(s.kind === 'call' ? 7 : 8, a.notes.length));
-      if (a.notes.length < n || iv.length < n - 1) continue;
-      const want = a.notes.slice(0, n),
-        t = iv.slice(-(n - 1));
-      if (want.slice(1).every((x, i) => x.m - want[i].m === t[i]) && (!best || n > best.n)) best = { s, n };
-    }
-    return best && best.s;
-  };
-  const place = (m) =>
-    m >= 74 && m < 84 ? 'Middle ' + OC.name(m) : OC.fullName(m).replace(/^./, (c) => c.toUpperCase());
-  function free() {
-    const I = OC.INST[12];
-    let chart = '';
-    for (let m = I.lo; m <= I.hi; m++)
-      chart += `<button data-n="${m}" aria-label="${OC.fullName(m)}: ${OC.shape(I12, m)}">${OC.mini(I12, m)}${place(m)}</button>`;
-    const v = OC.el(`<div class="view page free"><div class="slot"></div>
-      <p class="hint" role="status"></p><div class="acts"><button class="a" data-a="ear">Listen</button><button class="a" data-a="match" hidden>Match my ocarina</button></div>
-      <h2>Fingerings</h2><p>White holes are covered. Sharps can vary by maker, so check the chart that came with yours.</p><div class="chart">${chart}</div></div>`);
-    const q = (s) => $(s, v),
-      slot = q('.slot');
-    let seq = [],
-      lastT = 0,
-      big,
-      h = 0,
-      iv;
-    const HINTS = [
-      'Hold the ocarina to blow.',
-      'Slide across it for a run.',
-      'Tap a hole to move one finger.',
-      'Play a tune you know and I’ll name it.',
-    ];
-    const hint = (t) => (q('.hint').textContent = t);
-    const mark = (m) => $$('.chart button', v).forEach((b) => b.classList.toggle('now', +b.dataset.n === m));
-    const text = (m) => {
-      mark(m);
-      if (!big) return;
-      big.firstChild.textContent = m == null ? '' : OC.name(m);
-      hint(m == null ? 'Not a note yet.' : place(m) + '.');
-      lastT = performance.now() / 1000;
-    };
-    const input = new OC.Input({
-        on(m, src, t) {
-          if (!I.map[m]) return;
-          P.put(m);
-          text(m);
-          OC.react('sound');
-          if (t - (seq.t || 0) > 4) seq = [];
-          seq.t = t;
-          seq.push(m);
-          if (seq.length > 24) seq.shift();
-          const s = OC.recognise([...seq], I12);
-          if (s) {
-            seq = [];
-            OC.react('spin');
-            OC.react('pop');
-            OC.chime();
-            hint(`That’s ${s.t}.`);
-            OC.freeHit = s.id;
-          }
-        },
-        live(m) {
-          const n = input.earNote;
-          if (m == null || n == null) return;
-          const d = m - n;
-          lastT = performance.now() / 1000;
-          hint(
-            Math.abs(d) < 0.15
-              ? place(n) + ', in tune.'
-              : d < 0
-                ? 'A little more air.'
-                : 'A little less air.',
-          );
-        },
-      }),
-      P = playable(input, text);
-    v.onclick = (e) => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      if (b.dataset.a === 'match') return calibrate();
-      if (b.dataset.a) return OC.mic();
-      const m = +b.dataset.n;
-      OC.audio();
-      OC.blow(m, 0, 0.7, 0.28);
-      P.put(m);
-      text(m);
-      OC.react('sound');
-    };
-    return {
-      v,
-      place() {
-        if (!big) return;
-        const c = OC.middle(slot);
-        big.style.transform = `translate(${c.x}px,${c.y - c.h * 0.3}px)`;
-        big.style.fontSize = Math.min(c.h * 0.42, c.w * 0.5) + 'px';
-      },
-      after() {
-        big = OC.under('<div class="giant"><span>G</span></div>').firstChild;
-        OC.pose({ e: 56, y: 0, w: slot.clientHeight < 300 ? 0.62 : 0.8, cy: 0.69 }, P.o);
-        P.put(79);
-        mark(79);
-        this.place();
-        this.mic();
-        iv = setInterval(() => {
-          if (performance.now() / 1000 - lastT < 5) return;
-          hint(HINTS[++h % HINTS.length]);
-        }, 5000);
-        OC.freeInput = input;
-      },
-      off() {
-        clearInterval(iv);
-        input.dispose();
-      },
-      mic() {
-        q('[data-a=match]').hidden = !OC.ear.on;
-        hint(OC.ear.on ? 'Listening. Play any note.' : HINTS[0]);
-      },
-    };
-  }
+/* Find the key and tuning of the player's own ocarina from a long G. */
+function match() {
+  const box = dialog(
+    `<h2>Play G and hold it</h2><p>${shape(79)}. This finds your ocarina’s key and tuning, so the site sounds in tune with you.</p>${drawing(79)}<div class="meter"><i></i></div>`,
+  );
+  const heard = [];
+  const input = new Input({
+    start() {},
+    hear(_, pitch) {
+      if (pitch === null) return heard.splice(-2);
+      if (heard.length && Math.abs(heard.at(-1) - pitch) > 0.6) heard.length = 0;
+      heard.push(pitch);
+      $('.meter i', box).style.width = `${heard.length}%`;
+      if (heard.length < 100) return;
+      const middle = heard.slice(25).sort((a, b) => a - b)[37] - 79,
+        key = Math.round(middle),
+        cents = Math.round((middle - key) * 100);
+      box.close();
+      saved.tuning = Math.round(middle * 100) / 100;
+      save();
+      chime();
+      react('spin');
+      react('pop');
+      toast(
+        `In ${noteName(72 + key)}, ${Math.abs(cents) > 4 ? `${Math.abs(cents)} cents ${cents > 0 ? 'sharp' : 'flat'}` : 'in tune'}`,
+      );
+    },
+  });
+  box.addEventListener('close', () => input.close());
+}
 
-  /* Find the key and tuning of the player's own ocarina. */
-  const calText = () => {
-    const r = Math.round(S().cal),
-      cents = Math.round((S().cal - r) * 100);
-    return `In ${OC.name(72 + r)}, ${Math.abs(cents) > 4 ? `${Math.abs(cents)} cents ${cents > 0 ? 'sharp' : 'flat'}` : 'in tune'}`;
-  };
-  async function calibrate() {
-    if (!OC.ear.on) {
-      await OC.mic();
-      if (!OC.ear.on) return;
-    }
-    const inst = S().inst,
-      hist = [];
-    const close = OC.sheet(
-      `<h2>Play G and hold it</h2><p>${OC.shape(inst, 79)}. This finds your ocarina’s key and tuning, so the app sounds in tune with you.</p>${OC.mini(inst, 79)}<div class="meter"><i></i></div>`,
-    );
-    const sub = (f) => {
-      if (!f) return;
-      if (f.m == null) {
-        hist.length = Math.max(0, hist.length - 2);
-      } else {
-        if (hist.length && Math.abs(hist[hist.length - 1] - f.m) > 0.6) hist.length = 0;
-        hist.push(f.m);
-      }
-      const b = $('.shade .meter i');
-      if (b) b.style.width = Math.min(100, hist.length / 1.1) + '%';
-      if (hist.length >= 110) {
-        const a = hist.slice(25).sort((x, y) => x - y),
-          md = a[a.length >> 1];
-        OC.ear.subs.delete(sub);
-        OC.store.save({ cal: Math.round((md - 79) * 100) / 100 });
-        OC.tune = S().cal;
-        close();
-        OC.chime();
-        OC.react('spin');
-        OC.react('pop');
-        OC.toast(calText(), 3600);
-      }
-    };
-    OC.ear.subs.add(sub);
-    const old = close.after;
-    close.after = () => {
-      OC.ear.subs.delete(sub);
-      old && old();
-    };
-  }
+/* ---- pages ---- */
 
-  /* ---- addresses, and what is open ---- */
-  const TABS = { learn: ['#/', learn, ''], ocarina: ['#/play', free, 'Play'] },
-    busy = () => OC.player || OC.lessonView || OC.maker;
-  const nav = (h) => {
-    here = h;
-    try {
-      if (location.hash !== h && !(h === '#/' && !location.hash)) history.pushState(null, '', h);
-    } catch (e) {}
-  };
-  /* "one" pages fill the screen once; the others scroll */
-  const page = (kind, t) => {
-    document.body.dataset.page = kind;
-    document.title = t ? t + ' | Ocarina' : 'Ocarina';
-    $$('nav a').forEach((a) => {
-      if (kind !== 'one' && a.dataset.t === tabName) a.setAttribute('aria-current', 'page');
-      else a.removeAttribute('aria-current');
-    });
-  };
-  const drop = () => {
-    if (!tab) return;
-    tab.off();
-    tab.v.remove();
-    tab = null;
-  };
-  let left = 0;
-  function go(name, how = {}) {
-    tabName = TABS[name] ? name : 'learn';
-    const [h, make, t] = TABS[tabName],
-      y = tab && tab.name === tabName ? scrollY : tabName === 'learn' && how.back ? left : 0;
-    drop();
-    OC.useOcarina(I12);
-    page('flow', t);
-    tab = make();
-    tab.name = tabName;
-    main.append(tab.v);
-    if (!how.addr) nav(h);
-    OC.view = tab;
-    OC.setSlot($('.slot', tab.v));
-    scrollTo(0, 0);
-    tab.after();
-    scrollTo(0, y);
-    OC.micMark();
-    if (how.focus) main.focus({ preventScroll: true });
+function pageFor(address) {
+  const [kind, id] = address.replace('#/', '').split('/'),
+    song = id && findSong(id);
+  if (kind === 'play') return free();
+  if (kind === 'song' && song) return player(song);
+  if (kind === 'lesson' && lessons[id]) return lesson(lessons[id], id);
+  if (kind === 'warm-up') return player(warmUp(hardMoves()));
+  if (kind === 'drill') return lesson(drill());
+  if (kind === 'add') return maker();
+  if (kind === 'edit' && song?.mine) return maker(song);
+  return home();
+}
+
+let page,
+  wakeLock,
+  scrolled = 0;
+
+function go() {
+  if (page && !page.title) scrolled = scrollY;
+  page?.close();
+  $('dialog')?.close();
+  $('#under').replaceChildren();
+  page = pageFor(location.hash);
+  document.title = page.title ? `${page.title} | Ocarina` : 'Ocarina';
+  document.body.classList.toggle('fixed', page.el.classList.contains('full'));
+  $('main').replaceChildren(page.el);
+  $$('nav a').forEach((a) =>
+    a.setAttribute('aria-current', a.hash === (location.hash || '#/') ? 'page' : 'false'),
+  );
+  scrollTo(0, page.title ? 0 : scrolled);
+  setSlot($('.slot', page.el));
+  page.open();
+  microphoneChanged();
+}
+
+/* Keep the screen on while it's listening or a song is open: hands are busy. */
+async function stayAwake() {
+  const needed = ear.on || page.el.classList.contains('song');
+  if (needed) wakeLock ??= await navigator.wakeLock?.request('screen').catch(() => null);
+  else {
+    wakeLock?.release();
+    wakeLock = null;
   }
-  OC.go = go;
-  OC.leave = () => {
-    if (!busy() && !quiet) go(tabName, { focus: 1, back: 1 });
-  };
-  /* a song, a lesson or the tune editor takes over from the page beneath it */
-  const over = (k, addr, name) => {
-    const f = OC[k];
-    OC[k] = (...a) => {
-      if (k === 'openPlayer' && (!a[0] || !OC.arrange(a[0], I12))) return f(...a);
-      if (tab && tabName === 'learn') left = scrollY;
-      drop();
-      scrollTo(0, 0);
-      page(k === 'openMaker' ? 'flow' : 'one', name(...a));
-      const r = f(...a);
-      nav(addr(...a));
-      OC.micMark();
-      return r;
-    };
-  };
-  over(
-    'openPlayer',
-    (s) => (s.temp ? '#/warm-up' : '#/song/' + s.id),
-    (s) => s.t,
-  );
-  over(
-    'openLesson',
-    (id) => (id ? '#/lesson/' + id : '#/drill'),
-    (id, L) => (L || OC.LESSONS[id]).t,
-  );
-  over(
-    'openMaker',
-    (t) => (t ? '#/edit/' + t.id : '#/add'),
-    (t) => (t ? 'Edit tune' : 'Add a tune'),
-  );
-  function route(first) {
-    const h = location.hash || '#/';
-    if (!first && h === here) return;
-    here = h;
-    $$('.shade [data-close]').forEach((x) => x.click());
-    quiet = true;
-    [OC.player, OC.lessonView, OC.maker].forEach((x) => x && x.close());
-    quiet = false;
-    const [p, id] = h.slice(2).split('/'),
-      s = id && songById(decodeURIComponent(id));
-    if (p === 'play') return go('ocarina', { addr: 1, focus: !first });
-    if (p !== '') tabName = 'learn';
-    if (p === 'song' && s) return OC.openPlayer(s);
-    if (p === 'lesson' && OC.LESSONS[id]) return OC.openLesson(id);
-    if (p === 'warm-up') return OC.openPlayer(OC.warmup(I12).song);
-    if (p === 'drill') return OC.openLesson(null, OC.drill(I12));
-    if (p === 'add') return OC.openMaker();
-    if (p === 'edit' && s && s.mine) return OC.openMaker(s);
-    go('learn', { addr: 1, focus: !first, back: 1 });
-  }
-  addEventListener('popstate', () => route());
-  addEventListener('hashchange', () => route());
-  OC.tune = S().cal || 0;
-  route(true);
-  /* The site keeps a copy of itself, so it opens without a connection. */
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
-    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-})();
+}
+function microphoneChanged() {
+  $$('[data-listen]').forEach((button) => (button.textContent = ear.on ? 'Stop listening' : 'Listen'));
+  stayAwake();
+}
+ear.changed = () => {
+  microphoneChanged();
+  page.microphone?.();
+};
+
+document.addEventListener('click', ({ target }) => target.closest('[data-listen]') && toggleMicrophone());
+document.addEventListener('visibilitychange', () => {
+  wakeLock = null;
+  if (!document.hidden) stayAwake();
+});
+addEventListener('hashchange', go);
+go();
+
+/* Keep a copy of the site, so it opens at once and works offline. */
+if (location.protocol === 'https:' || location.hostname === 'localhost')
+  navigator.serviceWorker?.register('sw.js').catch(() => {});

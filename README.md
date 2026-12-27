@@ -1,8 +1,8 @@
 # Ocarina
 
-Learn the 12-hole ocarina, one tune at a time. Nine short lessons and 35 songs, with a 3D ocarina that shows every fingering and can listen to you play.
+Learn the 12-hole ocarina, one tune at a time. There are nine short lessons and 35 songs, and a 3D ocarina shows every fingering. It can listen to you play, too.
 
-It is a static site: plain HTML, CSS and JavaScript, with [three.js](https://threejs.org) for the ocarina. There is no build step.
+It's plain HTML, CSS and JavaScript, with no framework, no dependencies and no build step.
 
 ## Run it
 
@@ -12,24 +12,25 @@ python3 -m http.server
 
 Then open <http://localhost:8000>. The microphone needs `localhost` or HTTPS.
 
-## Files
+## How it fits together
 
-| File                            | What it does                                        |
-| ------------------------------- | --------------------------------------------------- |
-| `js/music.js`                   | Fingerings, tune notation, MIDI and MusicXML import |
-| `js/songs.js`                   | The songs and the order of the course               |
-| `js/lessons.js`, `js/lesson.js` | Lesson content and the page that runs it            |
-| `js/player.js`                  | Playing a song: Learn, In time and Memory           |
-| `js/maker.js`                   | The tune editor                                     |
-| `js/audio.js`, `js/capture.js`  | Sound, microphone and pitch detection               |
-| `js/model.js`, `js/models.js`   | The 3D ocarina and its shape                        |
-| `js/app.js`                     | The front page, Play and addresses                  |
-| `js/ui.js`                      | Dialogs and note input shared by every page         |
-| `js/store.js`                   | Progress, saved in the browser                      |
-| `sw.js`                         | Keeps the site working offline                      |
+`js/app.js` picks a page from the address and shows it. Every page is a function that gives back its element and how to open and close it.
 
-If you add a file that the site loads, add it to the list in `sw.js` too.
+| File                                   | What it does                                                    |
+| -------------------------------------- | --------------------------------------------------------------- |
+| `app.js`                               | The front page, the Play page and addresses                     |
+| `player.js`, `ribbon.js`, `backing.js` | Playing a song, the notes drifting past and the accompaniment   |
+| `lesson.js`, `lessons.js`              | The page that runs a lesson, and the lessons                    |
+| `maker.js`, `import.js`                | The tune editor, and reading letters, MIDI files and recordings |
+| `songs.js`, `notation.js`              | The songs and the course, and how tunes are written down        |
+| `fingering.js`, `hands.js`             | Every fingering, in holes and in words, and moving fingers      |
+| `ocarina.js`, `gl.js`, `shape.js`      | The 3D ocarina, a small WebGL renderer and the ocarina's shape  |
+| `audio.js`                             | Sound                                                           |
+| `ear.js`, `pitch.js`, `capture.js`     | The microphone, and turning sound into notes                    |
+| `store.js`, `ui.js`                    | Progress, saved in the browser, and page helpers                |
+
+`sw.js` keeps a copy of the site so that it opens at once and works offline. If you add a file, add it there and to the preload list in `index.html`.
 
 ## Licences
 
-Instrument Sans is under the [SIL Open Font License](fonts/OFL-Instrument-Sans.txt). three.js is under the MIT License.
+[Instrument Sans](https://github.com/Instrument/instrument-sans) is under the [SIL Open Font License](fonts/OFL-Instrument-Sans.txt).

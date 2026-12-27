@@ -1,0 +1,136 @@
+/* From sound to notes. */
+
+/* The pitch of about 40 ms of sound, by McLeod's normalised square difference. `note` is a MIDI number
+   with a fraction, or null if there is no clear pitch. `loudness` is the root mean square. */
+export function detect(sound, sampleRate) {
+  const size = sound.length,
+    half = size / 2,
+    silent = { note: null };
+  let energy = 0,
+    first = 0;
+  for (let i = 0; i < size; i++) {
+    energy += sound[i] ** 2;
+    if (i < half) first += sound[i] ** 2;
+  }
+  const loudness = Math.sqrt(energy / size);
+  silent.loudness = loudness;
+  if (loudness < 0.006) return silent;
+
+  /* how alike the sound is to itself, a little later: near 1 after each whole cycle */
+  const longest = Math.min(half - 2, Math.ceil(sampleRate / 200)),
+    shortest = Math.max(4, Math.floor(sampleRate / 3200));
+  const alike = new Float32Array(longest + 2);
+  let later = first;
+  for (let lag = 0; lag < alike.length; lag++) {
+    let sum = 0;
+    for (let i = 0; i < half; i++) sum += sound[i] * sound[i + lag];
+    alike[lag] = (2 * sum) / (first + later || 1);
+    later += sound[lag + half] ** 2 - sound[lag] ** 2;
+  }
+
+  /* one cycle is the first peak that is nearly as high as the highest */
+  const peaks = [];
+  let lag = 1;
+  while (lag < longest && alike[lag] > 0) lag++;
+  for (; lag < longest; lag++)
+    if (lag >= shortest && alike[lag] > 0 && alike[lag] >= alike[lag - 1] && alike[lag] > alike[lag + 1])
+      peaks.push(lag);
+  const highest = Math.max(...peaks.map((p) => alike[p])),
+    peak = peaks.find((p) => alike[p] >= highest * 0.9);
+  if (!peak || alike[peak] < 0.86) return silent;
+  const between = (p) => {
+    const [a, b, c] = [alike[p - 1], alike[p], alike[p + 1]];
+    return p + (a - c) / (2 * (a - 2 * b + c) || 1);
+  };
+  /* measuring over several cycles divides the error between them */
+  let cycle = between(peak);
+  for (let n = 2; n <= 6 && (n + 0.5) * cycle < longest; n++) {
+    let p = Math.round(cycle * n);
+    if (alike[p + 1] > alike[p]) p++;
+    else if (alike[p - 1] > alike[p]) p--;
+    if (alike[p] < alike[peak] * 0.75) break;
+    cycle = between(p) / n;
+  }
+
+  /* An ocarina is nearly a pure tone. If little of the energy is at this pitch, it's two notes blurring
+     in the room, a voice or noise. */
+  let real = 0,
+    imaginary = 0,
+    total = 0;
+  for (let i = 0; i < size; i++) {
+    const x = sound[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (size - 1))),
+      angle = (2 * Math.PI * i) / cycle;
+    real += x * Math.cos(angle);
+    imaginary += x * Math.sin(angle);
+    total += x * x;
+  }
+  if (real ** 2 + imaginary ** 2 < (0.55 * total * size) / 3) return silent;
+  return { note: 69 + 12 * Math.log2(sampleRate / cycle / 440), loudness };
+}
+
+/* Turns a stream of pitches into notes that start and stop. The same note twice needs a fresh tongue:
+   a quick dip in loudness, or a break in the tone. */
+export class NoteTracker {
+  constructor(start, stop) {
+    Object.assign(this, { start, stop });
+    this.reset();
+  }
+  reset() {
+    this.note = null;
+    this.candidate = null;
+    this.seen = 0;
+    this.peak = 0;
+    this.quietSince = null;
+    this.dipSince = null;
+    this.time = 0;
+  }
+  end(time) {
+    if (this.note !== null) this.stop(this.note, time);
+    this.note = null;
+  }
+  push({ note, loudness }, time) {
+    if (note === null) {
+      /* loud but unclear is a blur between notes, not silence */
+      const blur = loudness > Math.max(0.008, this.peak * 0.45) && time - this.time < 0.22;
+      if (!blur) this.quietSince ??= time;
+      if (blur || time - this.quietSince >= 0.018) this.candidate = null;
+      if (!blur && time - this.quietSince >= 0.028) {
+        this.end(time);
+        this.peak = 0;
+      }
+      return;
+    }
+    const gap = Math.max(0.001, Math.min(0.1, time - this.time));
+    this.time = time;
+    this.quietSince = null;
+    this.peak = Math.max(this.peak * Math.exp(-gap / 0.35), loudness);
+    /* a tongued repeat is a quick, deep notch in loudness; slow swells and room echo are not */
+    if (this.dipSince === null && loudness < this.peak * 0.4) {
+      this.dipSince = time;
+      this.floor = loudness;
+    } else if (this.dipSince !== null) {
+      this.floor = Math.min(this.floor, loudness);
+      if (time - this.dipSince > 0.22) {
+        this.dipSince = null;
+        this.peak = loudness;
+      } else if (loudness > this.floor * 1.9 && loudness > this.peak * 0.5) {
+        this.dipSince = null;
+        this.candidate = null;
+        this.end(time);
+      }
+    }
+    const nearest = Math.round(note);
+    if (Math.abs(note - nearest) > 0.46) return;
+    if (nearest !== this.candidate) {
+      this.candidate = nearest;
+      this.seen = 0;
+      this.since = time;
+    }
+    if (++this.seen >= 3 && time - this.since >= 0.034 && nearest !== this.note) {
+      this.end(this.since);
+      this.note = nearest;
+      this.peak = loudness;
+      this.start(nearest, this.since);
+    }
+  }
+}

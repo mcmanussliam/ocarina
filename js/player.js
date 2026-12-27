@@ -1,1002 +1,649 @@
-/* The song player. Learn waits for you; In time keeps the beat; By heart hides the answers. */
-(function () {
-  const OC = window.OC,
-    { $, $$, esc } = OC,
-    S = () => OC.store.s;
-  /* The tune as letters drifting past. The note you're on is huge; the rest shrink into the distance.
-     Higher notes sit higher, and a line after a letter means hold it. */
-  OC.air = (box, arr, lane) => {
-    const min = Math.min(...arr.notes.map((n) => n.d)),
-      px = Math.max(66, Math.min(150, 58 / min));
-    box.innerHTML =
-      '<div class="air">' +
-      arr.notes
-        .map((n, k) => {
-          n.x = n.t * px;
-          const w = n.d * px * 0.8 - 50;
-          return `<div class="n" data-i="${k}"><b>${OC.name(n.m)}</b>${w > 14 ? '<i></i>' : ''}</div>`;
-        })
-        .join('') +
-      '<div class="dot"></div></div><div class="count" hidden></div>';
-    const air = $('.air', box),
-      els = $$('.n', box),
-      dot = $('.dot', box);
-    let pitch = arr.notes[0].m,
-      shownK = new Set();
-    const at = () => {
-      const c = OC.middle(lane);
-      return {
-        W: c.W,
-        cx: c.x,
-        cy: c.y,
-        k: Math.max(0.55, Math.min(1.25, c.h / 175)),
-        far: Math.max(520, c.w * 0.62),
-      };
-    };
-    return {
-      air,
-      pills: els,
-      px,
-      move(x, smooth, m) {
-        const g = at();
-        air.classList.toggle('ease', !!smooth);
-        pitch = smooth ? m : pitch + (m - pitch) * 0.12;
-        const seen = new Set(),
-          pos = {};
-        arr.notes.forEach((n, k) => {
-          const dx = n.x - x,
-            a = Math.abs(dx);
-          if (a > g.far) return;
-          seen.add(k);
-          const near = Math.exp(-((a / 40) ** 2)),
-            s = (0.3 + 0.7 * near - Math.min(0.1, a / 5000)) * g.k,
-            X = g.cx + (dx * 0.8 + Math.sign(dx) * 66 * (1 - Math.exp(-a / 34))) * g.k,
-            Y = g.cy + Math.max(-92, Math.min(92, (pitch - n.m) * 8)) * (1 - near) * g.k;
-          const o =
-            a < 24
-              ? 1
-              : dx > 0
-                ? Math.max(0.05, 0.6 * (1 - a / g.far))
-                : Math.max(0, 0.26 - (a / g.far) * 0.3);
-          pos[k] = [X, s];
-          const e = els[k];
-          e.style.transform = `translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) scale(${s.toFixed(3)})`;
-          e.style.opacity = o.toFixed(2);
-          if (!shownK.has(k)) e.style.display = '';
-        });
-        for (const k of seen) {
-          const b = els[k].lastElementChild;
-          if (b.tagName !== 'I') continue;
-          const s = pos[k][1],
-            nx = pos[k + 1] || [pos[k][0] + (arr.notes[k].d * px * 0.8 + 66) * g.k, 0.3 * g.k];
-          b.style.transform = `scaleX(${Math.max(0, (nx[0] - pos[k][0] - 78 * s - 74 * nx[1]) / s / 100).toFixed(3)})`;
-        }
-        els.forEach((e, k) => {
-          if (!seen.has(k) && (shownK.has(k) || !e.dataset.z)) {
-            e.style.display = 'none';
-            e.dataset.z = 1;
-          }
-        });
-        shownK = seen;
-      },
-      hear(c) {
-        const g = at();
-        dot.classList.toggle('live', c != null);
-        if (c != null)
-          dot.style.transform = `translate(${g.cx - 100 * g.k}px,${g.cy - Math.max(-2, Math.min(2, c)) * 42}px)`;
-      },
-      count(c) {
-        const g = at();
-        c.style.transform = `translate(${g.cx}px,${g.cy}px) translate(-50%,-50%) scale(${g.k})`;
-      },
-    };
-  };
+/* A song. "Learn" waits for each note, "In time" keeps the beat and "From memory" hides the answers. */
+import { audio, blow, chime, now, pluck } from './audio.js';
+import { chords, clicks } from './backing.js';
+import { Input, ear } from './ear.js';
+import { capital, change, fingering, fingers, fullName, noteFor, noteName, shape } from './fingering.js';
+import { Hands } from './hands.js';
+import { arrange } from './notation.js';
+import { cover, covered, react, setSlot, show, want } from './ocarina.js';
+import { createRibbon } from './ribbon.js';
+import { nextStep, step } from './songs.js';
+import { recordMove, save, saved } from './store.js';
+import { $, $$, dialog, element, escape, toast } from './ui.js';
 
-  OC.openPlayer = (song, opt = {}) => {
-    const inst = S().inst,
-      arr = OC.arrange(song, inst);
-    if (!arr) {
-      OC.toast('This one needs more notes than a 12-hole ocarina has.');
-      return;
-    }
-    const N = arr.notes,
-      beatsBar = arr.beats;
-    let mode = opt.mode || 'step',
-      range = opt.phrase != null ? arr.phrases[opt.phrase] : [0, N.length],
-      loop = opt.phrase != null;
-    let at = range[0],
-      R,
-      input,
-      run = null,
-      hints = 0,
-      errs = new Array(N.length).fill(0),
-      slips = 0,
-      said = [],
-      warned = 0,
-      wrongAt = 0,
-      shown = mode !== 'heart',
-      over = null,
-      reps = 0;
-    const speeds = S().speed;
-    let speed = speeds[song.id] || 1;
-    const act = (a, t, x = '') => `<button class="a" data-a="${a}"${x}>${t}</button>`;
-    const v = OC.el(`<section class="view page one song" tabindex="-1" aria-label="${esc(song.t)}">
-      <header><h1>${esc(song.t)}</h1><small>${esc(song.by || '')}</small><button class="pick" data-a="phrase"></button></header>
-      <div class="lane"></div>
-      <div class="words" aria-live="polite"><div class="how"></div><div class="nx"></div>${act('main', 'Start').replace('"a"', '"a go"')}${act('peek', 'Show this note')}</div>
-      <div class="slot"></div>
-      <div class="tools"><div class="acts" role="group" aria-label="How to practise">${[
-        ['step', 'Learn'],
-        ['flow', 'In time'],
-        ['heart', 'From memory'],
-      ]
-        .map(([m, t]) => `<button class="pick" data-m="${m}">${t}</button>`)
-        .join('')}</div>
-      <div class="acts">${act('hear', 'Hear it')}${act('loop', 'Loop')}${act('ear', 'Listen')}${act('more', 'Options')}</div></div></section>`);
-    $('#main').append(v);
-    const under = OC.under(),
-      q = (s) => $(s, v) || $(s, under),
-      hands = new OC.Hands(inst, () => played()),
-      slot = q('.slot');
-    OC.setSlot(slot);
-    v.focus({ preventScroll: true });
-    const stand = (k = 0) => ({
-        e: 62 + 4 * Math.sin(k * 1.3),
-        y: 0.13 * Math.sin(k * 1.7),
-        w: 0.96,
-        cx: 0.5 + 0.008 * Math.sin(k * 2.1),
-        cy: 0.48,
-        bob: 0.7,
-      }),
-      onOca = { hole: (id, sweep) => finger(id, sweep), body: () => touch() };
-    OC.useOcarina(inst);
-    OC.pose(stand(), onOca);
-    const layout = () => {
-      R = OC.air(under, arr, q('.lane'));
-      R.pills.forEach((p, k) => k < at && p.classList.add('ok'));
-      paint();
-      slide(posX(at), false);
-    };
-    const posX = (k) => N[Math.min(k, N.length - 1)].x || 0;
-    const slide = (x, smooth) => R.move(x, smooth || !run, N[Math.min(at, N.length - 1)].m);
+const LEARN = 0,
+  IN_TIME = 1,
+  MEMORY = 2;
 
-    function marks() {
-      const b = q('[data-a=phrase]');
-      b.hidden = arr.phrases.length < 2 || mode === 'heart';
-      b.textContent = `${loop ? 'Looping phrase' : 'Phrase'} ${phNow() + 1} of ${arr.phrases.length}`;
-      b.setAttribute('aria-label', b.textContent + '. Go to the next one');
-    }
-    const say = (t, sub, bad) => {
-      if (t != null) q('.how').textContent = t;
-      q('.nx').textContent = sub || '';
-      q('.nx').classList.toggle('bad', !!bad);
-    };
-    function paint() {
-      if (!R) return;
-      const hide = mode === 'heart' && !shown;
-      R.pills.forEach((p, k) => {
-        p.classList.toggle('cur', k === at);
-        p.classList.toggle('peek', k === at && shown);
-        if (k >= at && !run) p.classList.remove('ok', 'no');
-      });
-      R.air.classList.toggle('veil', mode === 'heart');
-      q('[data-a=peek]').hidden = !hide;
-      const n = N[at];
-      if (!n) return;
-      const prev = at > range[0] ? N[at - 1].m : null,
-        nx = at + 1 < range[1] ? N[at + 1] : null,
-        same = prev === n.m,
-        df = prev != null ? OC.diff(inst, prev, n.m) : null;
-      if (hide) {
-        OC.want([]);
-        OC.tags([]);
-        say(
-          at ? '' : 'From memory',
-          at
-            ? ''
-            : OC.ear.on
-              ? 'Play the whole tune'
-              : 'Set the fingers yourself. Touch the ocarina to repeat a note.',
-        );
-      } else if (mode === 'heart') {
-        OC.setHoles(OC.holes(inst, n.m));
-        say(OC.shape(inst, n.m));
-      } else if (OC.ear.on || mode === 'flow') {
-        OC.want([]);
-        OC.tags([]);
-        OC.setHoles(OC.holes(inst, n.m), df);
-        say(
-          mode === 'flow'
-            ? 'Play it in time'
-            : prev == null
-              ? OC.shape(inst, n.m)
-              : same
-                ? 'Same again: “too”'
-                : df.text,
-          mode === 'flow'
-            ? OC.ear.on
-              ? 'Play along on your ocarina'
-              : 'Touch the ocarina on every note'
-            : nx && nx.m !== n.m
-              ? `Then ${OC.name(nx.m)}: ${low(OC.diff(inst, n.m, nx.m).text)}`
-              : '',
-        );
-      } else {
-        hands.aim(same ? null : prev, n.m);
-        say(
-          prev == null ? 'Touch the ocarina to blow' : same ? 'Same again' : df.text,
-          prev == null ? OC.shape(inst, n.m) : same ? 'Touch the ocarina' : '',
-        );
-      }
-      marks();
-    }
-    const low = (t) => (t ? t[0].toLowerCase() + t.slice(1) : t);
-    function dock() {
-      const f = run && run.kind,
-        mb = q('[data-a=main]');
-      mb.hidden = mode !== 'flow' || f === 'demo';
-      mb.textContent = f === 'flow' ? 'Stop' : 'Start';
-      const lp = q('[data-a=loop]');
-      lp.hidden = arr.phrases.length < 2 || mode === 'heart';
-      lp.setAttribute('aria-pressed', loop);
-      lp.textContent = loop ? 'Stop looping' : 'Loop';
-      q('[data-a=hear]').textContent = f === 'demo' ? 'Stop' : 'Hear it';
-      OC.micMark();
-      $$('[data-m]', v).forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === mode));
-      marks();
-    }
-    function setMode(m) {
-      stop();
-      mode = m;
-      shown = m !== 'heart';
-      if (m === 'heart') {
-        range = [0, N.length];
-        loop = false;
-      }
-      reset();
-    }
-    function reset() {
-      at = range[0];
-      hints = 0;
-      slips = 0;
-      reps = 0;
-      errs.fill(0);
-      R && R.pills.forEach((p) => p.classList.remove('ok', 'no'));
-      if (mode === 'heart') {
-        shown = false;
-        OC.setHoles({});
-      }
-      paint();
-      slide(posX(at), true);
-      OC.pose(stand(at));
-      dock();
-    }
+export function player(song) {
+  const tune = arrange(song),
+    { notes, phrases } = tune,
+    end = notes.length;
+  let mode = LEARN;
+  let at = 0; // the current note
+  let range = [0, end],
+    looping = false,
+    rounds = 0;
+  let results = [],
+    slips = notes.map(() => 0); // how each note went, and how many tries it took
+  let peeked = false,
+    peeks = 0;
+  let run = null; // set while something is keeping time
+  let recent = [],
+    wrongSince = 0,
+    stuck = 0,
+    drifting = 0; // what the microphone has heard
+  let speed = saved.speeds[song.id] ?? 1;
 
-    /* ---- Learn and By heart: wait for the right note ---- */
-    function hit(k, ok) {
-      const p = R.pills[k];
-      p.classList.add(ok ? 'ok' : 'no');
+  const link = (action, text, kind = 'link') =>
+    `<button class="${kind}" data-do="${action}">${text}</button>`;
+  const el = element(`<div class="page full song">
+    <header><h1>${escape(song.title)}</h1><small>${escape(song.by ?? '')}</small>${link('phrase', '', 'pick')}</header>
+    <div class="lane"></div>
+    <div class="words" aria-live="polite"><p class="lead"></p><p class="more"></p>${link('start', 'Start', 'link go')}${link('peek', 'Show this note')}</div>
+    <div class="slot"></div>
+    <div class="tools">
+      <div class="row" role="group" aria-label="How to practise">${['Learn', 'In time', 'From memory'].map((name, i) => `<button class="pick" data-mode="${i}">${name}</button>`).join('')}</div>
+      <div class="row">${link('hear', '')}${link('loop', '')}<button class="link" data-listen></button>${link('options', 'Options')}</div>
+    </div></div>`);
+  const button = (action) => $(`[data-do=${action}]`, el);
+  let ribbon;
+  const hands = new Hands(played);
+  const input = new Input({
+    start: heardNote,
+    hear: heardPitch,
+    expect: () => notes[Math.min(at, end - 1)].note,
+  });
+
+  const phraseAt = (i) => phrases.findIndex(([a, b]) => i >= a && i < b);
+  const before = () => (at > range[0] ? notes[at - 1].note : null);
+  const hidden = () => mode === MEMORY && !peeked;
+
+  function say(lead, more = '', wrong = false) {
+    if (lead !== null) $('.lead', el).textContent = lead;
+    $('.more', el).textContent = more;
+    $('.more', el).classList.toggle('wrong', wrong);
+  }
+  const pose = () =>
+    show(
+      { tilt: 62 + 4 * Math.sin(at * 1.3), turn: 0.13 * Math.sin(at * 1.7), width: 0.96, y: 0.48 },
+      { hole: touchHole, body: touchBody },
+    );
+  const follow = () =>
+    ribbon.move(notes[Math.min(at, end - 1)].time, notes[Math.min(at, end - 1)].note, true);
+
+  /* Bring the screen up to date with everything above. */
+  function update() {
+    const phrase = phraseAt(Math.min(at, end - 1)),
+      whole = phrases.length < 2 || mode === MEMORY;
+    button('phrase').hidden = button('loop').hidden = whole;
+    button('phrase').textContent =
+      `${looping ? 'Looping phrase' : 'Phrase'} ${phrase + 1} of ${phrases.length}`;
+    button('loop').textContent = looping ? 'Stop looping' : 'Loop';
+    button('hear').textContent = run?.demo ? 'Stop' : 'Hear it';
+    button('start').textContent = run ? 'Stop' : 'Start';
+    button('start').hidden = mode !== IN_TIME || Boolean(run?.demo);
+    button('peek').hidden = !hidden() || Boolean(run) || at >= end;
+    $$('[data-mode]', el).forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.mode) === mode));
+    ribbon.paint(at, results, mode === MEMORY && !run, peeked);
+  }
+  /* Say what to do for the current note. */
+  function prompt() {
+    update();
+    follow();
+    if (at >= end) return;
+    const { note } = notes[at],
+      from = before(),
+      next = notes[at + 1]?.note;
+    const moves = from === null ? null : change(from, note);
+    want([]);
+    hands.left = [];
+    if (hidden()) {
+      if (at) say('');
+      else
+        say(
+          'From memory',
+          ear.on ? 'Play the whole tune' : 'Set the fingers yourself. Touch the ocarina to repeat a note.',
+        );
+    } else if (mode === MEMORY) {
+      cover(fingering(note));
+      say(shape(note));
+    } else if (mode === IN_TIME) {
+      cover(fingering(note), moves?.moving);
+      say('Play it in time', ear.on ? 'Play along on your ocarina' : 'Touch the ocarina on every note');
+    } else if (ear.on) {
+      cover(fingering(note), moves?.moving);
+      say(
+        !moves ? shape(note) : from === note ? 'Same again: “too”' : moves.text,
+        next && next !== note && at + 1 < range[1]
+          ? `Then ${noteName(next)}: ${change(note, next).text.toLowerCase()}`
+          : '',
+      );
+    } else {
+      hands.aim(from ?? note, note);
+      if (!moves) say('Touch the ocarina to blow', shape(note));
+      else if (from === note) say('Same again', 'Touch the ocarina');
+      else say(moves.text);
     }
-    function advance() {
-      const prev = at > range[0] ? N[at - 1].m : null;
-      if (prev != null) OC.store.move(prev, N[at].m, !errs[at]);
-      hit(at, true);
-      at++;
-      warned = 0;
-      wrongAt = 0;
-      if (mode === 'heart') shown = false;
-      if (at >= range[1]) {
-        if (loop) {
-          reps++;
-          OC.chime([79, 84]);
-          setTimeout(() => {
-            if (loop && at >= range[1]) {
-              const r = reps;
-              at = range[0];
-              R.pills.forEach((p, k) => k >= at && p.classList.remove('ok', 'no'));
-              paint();
-              slide(posX(at), true);
-              q('.nx').textContent = r === 1 ? 'Once through. Again.' : `${r} times through`;
-            }
-          }, 500);
-          return;
-        }
-        return finish();
-      }
-      OC.react('lean', N[at].m > N[at - 1].m ? 0.5 : N[at].m < N[at - 1].m ? -0.5 : 0);
-      OC.pose(stand(at));
-      paint();
-      slide(posX(at), true);
+  }
+  function restart() {
+    stop();
+    [at] = range;
+    results = [];
+    slips.fill(0);
+    rounds = peeks = 0;
+    peeked = false;
+    if (mode === MEMORY) cover([]);
+    pose();
+    prompt();
+  }
+
+  /* ---- Learn and From memory: wait for the right note ---- */
+
+  function advance() {
+    if (before() !== null) recordMove(before(), notes[at].note, !slips[at]);
+    results[at++] = true;
+    peeked = false;
+    stuck = wrongSince = 0;
+    if (at < range[1]) {
+      react('lean', Math.sign(notes[at].note - notes[at - 1].note) / 2);
+      pose();
+      return prompt();
     }
-    function onNote(m, src) {
-      if (over) return;
-      if (run) return;
-      if (mode === 'flow') return;
-      if (at >= range[1]) return;
-      if (m === N[at].m) {
-        OC.haptics();
-        OC.react('sound');
-        if (src === 'ear') {
-          said.push(m);
-          if (said.length > 4) said.shift();
-        }
-        return advance();
-      }
-      if (src === 'ear') {
-        /* Follow the player: if the last few notes fit a little further on, or the start of the phrase
-           or tune, move there. Notes skipped on the way count as slips. */
-        said.push(m);
-        if (said.length > 4) said.shift();
-        const L = said.length,
-          fits = (k, n) => L >= n && k + n <= range[1] && said.slice(-n).every((x, q) => N[k + q].m === x);
-        const jump = (k, n) => {
-          for (let q = at; q < k; q++) {
-            slips++;
-            errs[q]++;
-            hit(q, false);
-          }
-          for (let q = k; q < k + n; q++) hit(q, true);
-          if (k < at) R.pills.forEach((x, q) => q >= k + n && x.classList.remove('ok', 'no'));
-          at = k + n - 1;
-          said = [];
-          advance();
-        };
-        for (let k = at + 1; k <= at + 6; k++) {
-          const n = k === at + 1 ? 2 : 3;
-          if (fits(k, n)) return jump(k, n);
-        }
-        for (const k of [phraseAt(at)[0], range[0]]) if (k + 4 < at && fits(k, 4)) return jump(k, 4);
-        wrongAt = performance.now();
-        return;
-      }
-      wrong(m);
-    }
-    function wrong(m) {
-      OC.react('bad');
-      if (!errs[at]) slips++;
-      errs[at]++;
-      const n = N[at];
-      if (mode === 'heart' && !shown) return say(null, 'Not that one', 1);
-      const prev = at > range[0] ? N[at - 1].m : null;
+    if (!looping) return finish(learned());
+    rounds++;
+    chime([79, 84]);
+    update();
+    setTimeout(() => {
+      if (!looping || at < range[1]) return;
+      [at] = range;
+      results = [];
+      prompt();
+      say(null, rounds === 1 ? 'Once through. Again.' : `${rounds} times through`);
+    }, 500);
+  }
+  function slip() {
+    react('bad');
+    slips[at]++;
+  }
+  function wrongNote(note) {
+    slip();
+    const to = change(note, notes[at].note).text;
+    if (hidden()) say(null, 'Not that one', true);
+    else
       say(
         null,
-        m === prev
-          ? `Still on ${OC.name(m)}. ${OC.diff(inst, m, n.m).text}`
-          : `That’s ${OC.fullName(m)}. ${OC.diff(inst, m, n.m).text}`,
-        1,
+        note === before() ? `Still on ${noteName(note)}. ${to}` : `That’s ${fullName(note)}. ${to}`,
+        true,
       );
-    }
-    /* ---- playing by touch ---- */
-    function played() {
-      OC.audio();
-      if (!OC.ear.on) OC.blow(N[at].m, 0, Math.min(1.1, 0.25 + N[at].d * 0.3), 0.26);
-      OC.react('sound');
-      OC.haptics();
-      advance();
-    }
-    function finger(id, sweep) {
-      if (over) return;
-      if (run) return run.kind === 'flow' && !sweep ? touch() : null;
-      if (at >= range[1]) return;
-      if (mode === 'flow') return go('flow');
-      if (mode === 'heart' && !shown) {
-        const h = { ...OC.holds },
-          nx = h[id] ? 0 : 1;
-        if (nx) h[id] = nx;
-        else delete h[id];
-        OC.setHoles(h);
-        if (OC.noteFromHoles(inst, h) === N[at].m && N[at].m !== (at ? N[at - 1].m : null)) played();
-        else OC.pluck(64, OC.now(), 0.04);
-        return;
-      }
-      if (OC.ear.on || !hands.left.length) return touch();
-      if (!hands.tap(id) && !sweep) {
-        OC.react('bad');
-        if (!errs[at]) slips++;
-        errs[at]++;
-        say(null, `${OC.fingers([id]).replace(/^./, (c) => c.toUpperCase())} stays where it is`, 1);
-      }
-    }
-    function touch() {
-      if (over || at >= range[1]) return;
-      OC.audio();
-      if (run) return run.kind === 'flow' ? beat() : null;
-      if (mode === 'flow') return go('flow');
-      if (mode === 'heart' && !shown) {
-        const m = OC.noteFromHoles(inst, OC.holds);
-        if (m === N[at].m) return played();
-        if (m != null) {
-          OC.blow(m, 0, 0.3, 0.2);
-          wrong(m);
-        }
-        return;
-      }
-      if (hands.left.length) {
-        errs[at] = errs[at] || 0;
-        return hands.finish();
-      }
-      played();
-    }
-    /* In time, by touch: any touch near a note's start counts as playing it. */
-    function beat() {
-      const r = run,
-        pos = r.start + (OC.now() - r.t0) * r.bps;
-      if (pos < r.start - 0.35 * r.bps) return;
-      r.played = true;
-      let b = -1,
-        bd = 0.24 * r.bps;
-      for (let j = Math.max(r.a, r.k - 3); j < Math.min(r.b, r.k + 4); j++) {
-        const c = R.pills[j].classList,
-          d = Math.abs(pos - N[j].t);
-        if (!c.contains('ok') && !c.contains('no') && d < bd) {
-          bd = d;
-          b = j;
-        }
-      }
-      if (b < 0) return OC.react('bad');
-      hit(b, true);
-      OC.react('sound');
-      const h = OC.blow(N[b].m, 0, (N[b].d / r.bps) * 0.85, 0.26);
-      r.live.push(h);
-    }
-    let sagging = 0;
-    function live(m, f) {
-      const n = N[Math.min(at, N.length - 1)];
-      if (m == null) {
-        R && R.hear(null);
-        sagging = 0;
-        return;
-      }
-      R.hear(m - n.m);
-      if (run || mode === 'flow' || at >= range[1]) return;
-      const en = input.earNote;
-      if (en != null && en !== n.m && wrongAt && performance.now() - wrongAt > 280) {
-        const prev = at > range[0] ? N[at - 1].m : null;
-        wrongAt = 0;
-        if (en !== prev) wrong(en);
-      }
-      const c = m - n.m;
-      if (Math.abs(c) > 0.42 && Math.abs(c) < 0.75) {
-        if (++sagging === 16) say(null, c < 0 ? 'Nearly: a little more air' : 'Nearly: a little less air', 1);
-      } else sagging = 0;
-      if (en === n.m && at > range[0] && N[at - 1].m === n.m) {
-        if (++warned === 55) q('.nx').textContent = 'Tongue it again: “too”';
-      }
-    }
+  }
 
-    /* ---- anything that keeps time: the demo and In time ---- */
-    function go(kind) {
-      stop();
-      OC.audio();
-      const demo = kind === 'demo';
-      const [a, b] = demo
-        ? mode === 'step'
-          ? loop
-            ? range
-            : phraseAt(at)
-          : [0, N.length]
-        : loop
-          ? range
-          : [0, N.length];
-      const bps = (song.bpm / 60) * speed,
-        start = N[a].t,
-        end = N[b - 1].t + N[b - 1].d,
-        unit =
-          song.beats === 6
-            ? 3
-            : beatsBar === 3 &&
-                song.u === 0.5 &&
-                ['green', 'skye', 'silent', 'morning', 'elise'].includes(song.id)
-              ? 1.5
-              : 1;
-      /* Count in whole bars, lined up with the first barline even when the tune starts early. */
-      const line = a === 0 ? arr.pickup : start;
-      let from = line - beatsBar;
-      while ((start - from) / bps < 1.5) from -= beatsBar;
-      const lead = demo ? 0.25 : start - from,
-        t0 = OC.now() + 0.12 + lead / bps,
-        ev = [],
-        T = (x) => t0 + (x - start) / bps;
-      const back = demo || !OC.ear.on;
-      if (back && arr.chords)
-        arr.chords.forEach((c, k) => {
-          const bar = arr.pickup + k * beatsBar,
-            cs = c.split('+'),
-            span = beatsBar / cs.length;
-          cs.forEach((cc, h) => {
-            const ns = OC.chordNotes(cc).map((x) => x + arr.shift),
-              st = span / Math.max(1, Math.round(span / unit));
-            for (let u = 0, j = 0; u < span - 0.01; u += st, j++) {
-              const x = bar + h * span + u;
-              if (x >= start - 0.01 && x < end - 0.01) {
-                ev.push([T(x), (w) => OC.pluck(ns[j ? [2, 3, 4, 3][(j - 1) % 4] : 0], w, j ? 0.05 : 0.085)]);
-                if (!j) ev.push([T(x) + 0.03, (w) => OC.pluck(ns[3], w, 0.045)]);
-              }
-            }
-          });
-        });
-      else if (!demo && !back)
-        for (let x = line; x < end; x += unit) if (x >= start) ev.push([T(x), (w) => OC.click(w, false)]);
-      if (!demo)
-        for (let x = from, j = 0; x < start - 0.01; x += unit, j++) ev.push([T(x), (w) => OC.click(w, true)]);
-      if (demo)
-        for (let k = a; k < b; k++)
-          ev.push([T(N[k].t), (w) => OC.blow(N[k].m, w, (N[k].d / bps) * 0.93 - 0.01, 0.3)]);
-      ev.sort((x, y) => x[0] - y[0]);
-      run = {
-        kind,
-        a,
-        b,
-        bps,
-        t0,
-        start,
-        end,
-        ev,
-        p: 0,
-        live: [],
-        k: a,
-        got: new Array(N.length).fill(0),
-        lead,
-        unit,
-        played: false,
-        last: performance.now(),
-        keep: at,
-      };
-      if (demo) input.mute(true);
-      at = a;
-      R.pills.forEach((p) => p.classList.remove('ok', 'no', 'cur', 'peek'));
-      q('[data-a=peek]').hidden = true;
-      OC.want([]);
-      OC.tags([]);
-      R.air.classList.remove('veil');
-      say(demo ? '' : null, demo ? '' : OC.ear.on ? '' : 'Touch the ocarina on every note');
-      if (!demo) q('.how').textContent = '';
-      dock();
-      OC.awake(true);
-      tick();
+  function heardNote(note) {
+    if (run || mode === IN_TIME || at >= range[1]) return;
+    recent = [...recent.slice(-3), note];
+    if (note === notes[at].note) {
+      react('sound');
+      return advance();
     }
-    const phraseAt = (k) => arr.phrases.find(([a, b]) => k >= a && k < b) || arr.phrases[0];
-    function tick() {
-      if (!run) return;
-      const r = run,
-        now = OC.now(),
-        pos = r.start + (now - r.t0) * r.bps,
-        wall = performance.now(),
-        dt = Math.min(0.1, (wall - r.last) / 1000);
-      r.last = wall;
-      while (r.p < r.ev.length && r.ev[r.p][0] < now + 0.28) {
-        const h = r.ev[r.p][1](r.ev[r.p][0]);
-        if (h) r.live.push(h);
-        if (r.live.length > 60) r.live.splice(0, 30);
-        r.p++;
-      }
-      const c = q('.count');
-      if (r.kind === 'flow' && pos < r.start) {
-        c.hidden = false;
-        R.count(c);
-        c.textContent = Math.max(
-          1,
-          Math.ceil((r.start - pos) / r.unit - 0.02) % Math.max(2, Math.round(beatsBar / r.unit)) ||
-            Math.round(beatsBar / r.unit),
-        );
-        R.air.style.opacity = 0.1;
-      } else if (!c.hidden) {
-        c.hidden = true;
-        R.air.style.opacity = '';
-      }
-      slide(pos * R.px, false);
-      /* show each fingering a moment early, so fingers can be ready */
-      let k = r.k;
-      while (k < r.b - 1 && N[k + 1].t - Math.min(0.14 * r.bps, N[k].d * 0.4) <= pos) k++;
-      if (k !== r.k || !r.drawn) {
-        r.drawn = 1;
-        if (r.kind === 'demo') for (let j = r.k; j < k; j++) hit(j, true);
-        R.pills[r.k].classList.remove('cur');
-        R.pills[k].classList.add('cur');
-        r.k = k;
-        at = k;
-        const n = N[k],
-          pv = k > r.a ? N[k - 1].m : null,
-          nx = k + 1 < r.b ? N[k + 1] : null,
-          df = pv != null ? OC.diff(inst, pv, n.m) : null;
-        OC.setHoles(OC.holes(inst, n.m), df);
-        if (k > r.a) OC.react('lean', n.m > pv ? 0.45 : n.m < pv ? -0.45 : 0);
-        if (r.kind === 'demo') {
-          OC.react('sound');
-          say(OC.shape(inst, n.m));
-        } else say(nx && nx.m !== n.m ? OC.diff(inst, n.m, nx.m).text : '');
-        marks();
-      }
-      if (r.kind === 'flow') {
-        const lag = input.pad != null ? 0.03 : 0.1,
-          pj = pos - lag * r.bps,
-          m = input.playing;
-        if (m != null && pos > r.start - 0.5) r.played = true;
-        for (let j = Math.max(r.a, r.k - 3); j < Math.min(r.b, r.k + 2); j++) {
-          const n = N[j];
-          if (m === n.m && pj >= n.t - 0.12 * r.bps && pj < n.t + n.d) r.got[j] += dt;
-          if (!R.pills[j].classList.contains('ok') && !R.pills[j].classList.contains('no')) {
-            const need = Math.min(0.28, (n.d / r.bps) * 0.38);
-            if (r.got[j] >= need) {
-              hit(j, true);
-              OC.react('sound');
-            } else if (pj > (OC.ear.on || input.pad != null ? n.t + n.d : n.t + 0.27 * r.bps) && r.played) {
-              hit(j, false);
-            }
-          }
-        }
-      }
-      if (pos > r.end + (r.kind === 'flow' ? 0.25 * r.bps : 0.1)) {
-        if (r.kind === 'demo') {
-          const keep = r.keep;
-          stop();
-          at = keep;
-          paint();
-          slide(posX(at), true);
-          dock();
-        } else {
-          const g = judge(r);
-          stop();
-          finish(g);
-        }
-        return;
-      }
-      r.raf = requestAnimationFrame(tick);
+    /* If the last few notes fit a little further on, or back at the start of the phrase or tune, the
+       player has moved there. Notes they skipped count as slips. */
+    const fits = (from, count) =>
+      recent.length >= count &&
+      from + count <= range[1] &&
+      recent.slice(-count).every((n, i) => notes[from + i].note === n);
+    const ahead = [2, 3, 3, 3, 3, 3].map((count, i) => [at + 1 + i, count]);
+    const back = [phrases[phraseAt(at)][0], range[0]]
+      .filter((from) => from + 4 < at)
+      .map((from) => [from, 4]);
+    const found = [...ahead, ...back].find((place) => fits(...place));
+    if (!found) {
+      wrongSince = now();
+      return;
     }
-    function judge(r) {
-      if (!r.played) return { self: true };
-      let ok = 0;
-      for (let k = r.a; k < r.b; k++) {
-        const good = R.pills[k].classList.contains('ok');
-        if (good) ok++;
-        else errs[k]++;
-        if (k > r.a) OC.store.move(N[k - 1].m, N[k].m, good);
-      }
-      return { pct: Math.round((100 * ok) / (r.b - r.a)), part: r.b - r.a < N.length };
+    const [from, count] = found;
+    for (let i = at; i < from; i++) {
+      results[i] = false;
+      slips[i]++;
     }
-    function stop() {
-      if (!run) return;
-      cancelAnimationFrame(run.raf);
-      run.live.forEach((h) => h.kill());
-      run = null;
-      q('.count').hidden = true;
-      R.air.style.opacity = '';
-      input.mute(false);
-      OC.awake(OC.ear.on);
+    if (from < at) results.length = from;
+    for (let i = from; i < from + count; i++) results[i] = true;
+    at = from + count - 1;
+    recent = [];
+    advance();
+  }
+  function heardPitch(pitch) {
+    const target = notes[Math.min(at, end - 1)].note,
+      { heard } = input;
+    ribbon?.hear(pitch === null ? null : pitch - target);
+    if (pitch === null) drifting = 0;
+    if (pitch === null || run || mode === IN_TIME || at >= range[1]) return;
+    /* a wrong note has to last a moment before it's worth mentioning */
+    if (wrongSince && now() - wrongSince > 0.28 && heard !== null && heard !== target) {
+      wrongSince = 0;
+      if (heard !== before()) wrongNote(heard);
     }
+    const off = Math.abs(pitch - target);
+    drifting = off > 0.42 && off < 0.75 ? drifting + 1 : 0;
+    if (drifting === 16)
+      say(null, pitch < target ? 'Nearly: a little more air' : 'Nearly: a little less air', true);
+    if (heard === target && before() === target && ++stuck === 55) say(null, 'Tongue it again: “too”');
+  }
 
-    /* ---- the end of a run ---- */
-    function finish(g) {
-      const had = S().fe[song.id] || 0;
-      let won = 0,
-        line = '',
-        self = g && g.self;
-      const wrongPh = arr.phrases
-          .map(([a, b], k) => ({ k, e: errs.slice(a, b).reduce((x, y) => x + (y ? 1 : 0), 0) }))
-          .sort((x, y) => y.e - x.e)[0],
-        pctS = Math.round(speed * 100);
-      if (mode === 'step') {
-        won = 1;
-        line = slips
-          ? `Every note found, with ${slips} ${slips === 1 ? 'slip' : 'slips'} on the way.`
-          : 'Every note found, first time.';
-      } else if (mode === 'heart') {
-        if (hints <= Math.max(1, N.length / 12)) {
-          won = 4;
-          line = hints ? 'From memory, with one peek.' : 'All of it, from memory.';
-        } else line = `You peeked ${hints} times. Run it once more in Learn, then try again.`;
-        if (won) won |= 1;
-      } else if (!self) {
-        if (g.pct >= 80 && speed >= 0.95 && !g.part) {
-          won = 2;
-          line = `${g.pct}% of the notes, in time.`;
-        } else
-          line =
-            g.pct >= 80
-              ? g.part
-                ? `${g.pct}% on that phrase. Now try the whole tune.`
-                : `${g.pct}% at ${pctS}% speed. Try it a notch faster.`
-              : `${g.pct}% of the notes landed in time.`;
-      }
-      if (song.temp) won = 0;
-      const isNew = won & ~had;
-      if (won) {
-        S().fe[song.id] = had | won;
-      }
-      OC.store.save();
-      if (loop && mode === 'flow') {
-        reset();
-        q('.nx').textContent = self ? '' : line;
-        return;
-      }
-      const nextId = !song.temp && OC.nextStop ? OC.nextStop(song.id) : null,
-        nxs = nextId && !nextId.startsWith('L:') ? OC.song(nextId) : null,
-        after = mode === 'step' ? 'flow' : mode === 'flow' ? 'heart' : null;
-      over = OC.el(
-        `<section class="view page one fin" tabindex="-1" aria-label="${esc(song.t)}, finished"><div class="slot"></div><div><h1>${esc(song.t)}</h1><p class="ln" role="status"></p><div class="acts"></div></div></section>`,
-      );
-      v.hidden = true;
-      $('.ln', over).textContent = self ? 'I couldn’t hear you, so you decide. How was that?' : line;
-      const acts = $('.acts', over),
-        add = (t, f, quiet) => {
-          const b = OC.el(`<button class="a${quiet ? '' : ' go'}"></button>`);
-          b.textContent = t;
-          b.onclick = f;
-          acts.append(b);
-        };
-      const shut = () => {
-        over.remove();
-        over = null;
-        v.hidden = false;
-        OC.view = page;
-        OC.setSlot(slot);
-        R = OC.air(under, arr, q('.lane'));
-        OC.pose(stand(), onOca);
-        v.focus({ preventScroll: true });
-      };
-      if (self) {
-        add('In time, start to finish', () => {
-          if (speed >= 0.95) S().fe[song.id] = (S().fe[song.id] || 0) | 2;
-          OC.store.save();
-          shut();
-          close();
-          OC.toast(speed >= 0.95 ? 'Saved: in time' : 'Good. Now try it at full speed.');
-        });
-        add(
-          'Not yet: go again',
-          () => {
-            shut();
-            reset();
-          },
-          1,
-        );
-      } else {
-        if (wrongPh && wrongPh.e >= 2 && arr.phrases.length > 1)
-          add(`Loop the hard bit: phrase ${wrongPh.k + 1}`, () => {
-            shut();
-            setMode('step');
-            range = arr.phrases[wrongPh.k];
-            loop = true;
-            reset();
-          });
-        if (after && won)
-          add(
-            after === 'flow' ? 'Play it in time' : 'Play it from memory',
-            () => {
-              shut();
-              setMode(after);
-            },
-            acts.children.length,
-          );
-        else if (nextId && won)
-          add(
-            'Next: ' + (nxs ? nxs.t : OC.LESSONS[nextId.slice(2)].t),
-            () => {
-              shut();
-              close();
-              OC.openStop(nextId);
-            },
-            acts.children.length,
-          );
-        add(
-          'Play it again',
-          () => {
-            shut();
-            reset();
-          },
-          acts.children.length,
-        );
-        add(
-          'Done',
-          () => {
-            shut();
-            close();
-          },
-          1,
-        );
-        while (acts.children.length > 3) acts.children[1].remove();
-      }
-      $('#main').append(over);
-      OC.under();
-      OC.setSlot($('.slot', over));
-      OC.pose(
-        { e: 36, y: -0.55, w: 0.84, cy: 0.54 },
-        {
-          body: () => {
-            OC.react('pop');
-            OC.react('sound');
-            OC.chordy();
-          },
-          hole: () => {
-            OC.react('pop');
-            OC.chordy();
-          },
-        },
-      );
-      OC.setHoles(OC.holes(inst, 79));
-      OC.react('spin');
-      setTimeout(() => OC.react('pop'), 420);
-      OC.chime(isNew || song.temp ? [79, 84, 88, 91] : [79, 84]);
-      OC.view = null;
-      over.focus({ preventScroll: true });
-    }
+  /* ---- playing by touch ---- */
 
-    function options() {
-      OC.sheet(
-        `<h2>Options</h2>
-        <div class="set"><div>Speed <b class="spv">${Math.round(speed * 100)}%</b><input type="range" min="40" max="120" step="5" value="${speed * 100}" aria-label="Speed"></div></div>
-        ${arr.shift ? `<p>Moved ${Math.abs(arr.shift)} semitone${Math.abs(arr.shift) > 1 ? 's' : ''} ${arr.shift > 0 ? 'up' : 'down'} to fit your ocarina.</p>` : ''}
-        ${song.mine ? '<button class="a" data-edit>Edit this tune</button><button class="a" data-drop>Delete it</button>' : ''}`,
-        (s, shut) => {
-          $('input', s).oninput = (e) => {
-            speed = e.target.value / 100;
-            $('.spv', s).textContent = e.target.value + '%';
-            speeds[song.id] = speed;
-            OC.store.save();
-          };
-          const ed = $('[data-edit]', s);
-          if (ed)
-            ed.onclick = () => {
-              shut();
-              close();
-              OC.openMaker(song);
-            };
-          const dr = $('[data-drop]', s);
-          if (dr)
-            dr.onclick = () => {
-              shut();
-              OC.store.dropTune(song.id);
-              close();
-              OC.toast('Tune deleted');
-            };
-        },
-      );
+  function played() {
+    if (!ear.on) blow(notes[at].note, { length: Math.min(1.1, 0.25 + notes[at].length * 0.3), volume: 0.26 });
+    react('sound');
+    advance();
+  }
+  function touchHole(hole, swept) {
+    audio();
+    if (at >= range[1] || (swept && (run || mode === IN_TIME))) return;
+    if (run || mode === IN_TIME || (!hidden() && (ear.on || !hands.left.length))) return touchBody();
+    if (hidden()) {
+      cover(covered.has(hole) ? [...covered].filter((other) => other !== hole) : [...covered, hole]);
+      if (noteFor(covered) === notes[at].note && notes[at].note !== before()) played();
+      else pluck(64, { volume: 0.04 });
+    } else if (!hands.tap(hole) && !swept) {
+      slip();
+      say(null, `${capital(fingers([hole]))} stays where it is`, true);
     }
-    const vis = () => document.hidden && run && (stop(), reset());
-    function close() {
-      if (!OC.player) return;
-      stop();
-      if (over) over.remove();
-      OC.under();
-      input.dispose();
-      OC.awake(OC.ear.on);
-      document.removeEventListener('visibilitychange', vis);
-      v.remove();
-      OC.player = null;
-      if (OC.leave) OC.leave();
+  }
+  function touchBody() {
+    audio();
+    if (at >= range[1]) return;
+    if (run) return run.demo ? undefined : tapBeat();
+    if (mode === IN_TIME) return start(false);
+    if (hidden()) {
+      const note = noteFor(covered);
+      if (note === notes[at].note) return played();
+      if (!note) return;
+      blow(note, { length: 0.3, volume: 0.2 });
+      return wrongNote(note);
     }
-    document.addEventListener('visibilitychange', vis);
-    function phrase(k) {
-      stop();
-      if (mode === 'heart') return;
-      const p = arr.phrases[Math.max(0, Math.min(arr.phrases.length - 1, k))];
-      range = loop ? p : [0, N.length];
-      at = p[0];
-      if (loop) return reset();
-      paint();
-      slide(posX(at), true);
-      OC.pose(stand(at));
-      dock();
-    }
-    const phNow = () => arr.phrases.indexOf(phraseAt(Math.min(at, N.length - 1)));
-    const page = {
-      hush() {
-        if (run) {
-          stop();
-          reset();
-        }
-      },
-      mic() {
-        paint();
-        dock();
-      },
-      place() {
-        if (R && !over) {
-          if (!run) slide(posX(at), false);
-        }
-      },
-    };
-    input = new OC.Input({ near: () => N[Math.min(at, N.length - 1)].m, on: onNote, live });
-    v.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (!b || over) return;
-      OC.audio();
-      const a = b.dataset.a;
-      if (b.dataset.m) return setMode(b.dataset.m);
-      if (a === 'phrase') phrase((phNow() + 1) % arr.phrases.length);
-      if (a === 'more') {
-        stop();
-        dock();
-        options();
-      }
-      if (a === 'hear') {
-        if (run) {
-          const k = run.keep;
-          const d = run.kind === 'demo';
-          stop();
-          at = d ? k : range[0];
-          paint();
-          slide(posX(at), true);
-          dock();
-        } else go('demo');
-      }
-      if (a === 'ear') OC.mic();
-      if (a === 'peek') {
-        hints++;
-        shown = true;
-        paint();
-      }
-      if (a === 'main') {
-        if (run) {
-          stop();
-          reset();
-        } else go('flow');
-      }
-      if (a === 'loop') {
-        stop();
-        loop = !loop;
-        const p = phraseAt(Math.min(at, N.length - 1));
-        range = loop ? p : [0, N.length];
-        if (loop) {
-          at = p[0];
-        }
-        paint();
-        slide(posX(at), true);
-        dock();
-      }
-    });
-    OC.view = page;
-    layout();
-    dock();
-    if (mode === 'heart') OC.setHoles({});
-    OC.awake(true);
-    OC.player = {
-      v,
-      close,
-      N,
-      onNote,
-      clock: () => run && { t0: run.t0, bps: run.bps },
-      state: () => ({ at, mode, run: !!run, over: !!over, slips }),
-      setMode,
-      go,
-      input,
-      finger,
-      touch,
-      hands,
-      phrase,
-    };
-    return OC.player;
-  };
-  /* A minute of the moves that trip you up, written fresh each time. */
-  OC.warmup = (inst) => {
-    let w = OC.store.weak(inst, 4).map((x) => [x.a, x.b]);
-    const from = w.length;
-    const I = OC.INST[inst];
-    for (const p of [
-      [79, 81],
-      [81, 83],
-      [79, 77],
-      [83, 84],
-      [76, 74],
-    ])
-      if (w.length < 4 && I.map[p[0]] && !w.some((x) => x.join() === p.join())) w.push(p);
-    const notes = [];
-    w.forEach(([a, b]) => {
-      [a, b, a, b].forEach((m) => notes.push({ m, d: 1 }));
-      [a, a, b].forEach((m, k) => notes.push({ m, d: k === 2 ? 2 : 1 }));
-    });
-    return {
-      song: {
-        id: 'warmup',
-        temp: true,
-        t: 'Warm-up',
-        by: from ? 'Built from the moves you miss most' : 'Easy neighbours to start with',
-        notes,
-        bpm: 88,
-        beats: 4,
-      },
-      pairs: w,
+    if (hands.left.length) hands.finish();
+    else played();
+  }
+
+  /* ---- keeping time: hearing the tune, and playing along ---- */
+
+  function start(demo) {
+    stop();
+    audio();
+    const [from, to] = looping
+      ? range
+      : demo && mode === LEARN
+        ? phrases[phraseAt(Math.min(at, end - 1))]
+        : [0, end];
+    const { beats, pickup } = tune,
+      pulse = song.pulse ?? 1,
+      perSecond = (song.bpm / 60) * speed;
+    const first = notes[from].time,
+      last = notes[to - 1].time + notes[to - 1].length;
+    /* count in whole bars from a barline, even when the tune starts before one */
+    let countFrom = (from ? first : pickup) - beats;
+    while ((first - countFrom) / perSecond < 1.5) countFrom -= beats;
+    if (demo) countFrom = first - 0.25;
+
+    const inside = ([beat]) => beat > first - 0.01 && beat < last - 0.01;
+    const sounds = [];
+    if (demo || !ear.on) sounds.push(...chords(tune, pulse).filter(inside));
+    else sounds.push(...clicks(from ? first : pickup, last, pulse, false).filter(inside));
+    if (demo)
+      for (const { note, time, length } of notes.slice(from, to))
+        sounds.push([time, (at) => blow(note, { at, length: (length / perSecond) * 0.93 })]);
+    else sounds.push(...clicks(countFrom, first, pulse, true));
+    sounds.sort((a, b) => a[0] - b[0]);
+
+    run = {
+      demo,
       from,
+      to,
+      first,
+      last,
+      pulse,
+      perSecond,
+      sounds,
+      countFrom,
+      began: now() + 0.12,
+      playing: [],
+      held: notes.map(() => 0),
+      joined: false,
+      back: at,
+      frame: 0,
+      clock: now(),
     };
+    input.mute(demo);
+    at = from;
+    results = [];
+    want([]);
+    say('', demo || ear.on ? '' : 'Touch the ocarina on every note');
+    showNote();
+    update();
+    run.frame = requestAnimationFrame(tick);
+  }
+  function stop() {
+    if (!run) return;
+    cancelAnimationFrame(run.frame);
+    for (const sound of run.playing) sound.stop();
+    run = null;
+    ribbon.count(null);
+    input.mute(false);
+  }
+  const position = () => run.countFrom + (now() - run.began) * run.perSecond;
+
+  function showNote() {
+    const { note } = notes[at],
+      from = at > run.from ? notes[at - 1].note : null,
+      next = at + 1 < run.to ? notes[at + 1].note : note;
+    cover(fingering(note), from ? change(from, note).moving : []);
+    if (from) react('lean', Math.sign(note - from) * 0.45);
+    if (run.demo) {
+      react('sound');
+      say(shape(note));
+    } else say(change(note, next).text, $('.more', el).textContent);
+  }
+  function tick() {
+    const { demo, to, first, last, pulse, perSecond, sounds, playing } = run;
+    const beat = position(),
+      passed = Math.min(0.1, now() - run.clock);
+    run.clock = now();
+    while (sounds.length && (sounds[0][0] - beat) / perSecond < 0.28) {
+      const [time, play] = sounds.shift();
+      playing.push(play(run.began + (time - run.countFrom) / perSecond));
+    }
+    playing.splice(0, playing.length - 60);
+
+    const bar = Math.round(tune.beats / pulse),
+      left = Math.ceil((first - beat) / pulse - 0.02);
+    ribbon.count(!demo && beat < first ? left % bar || bar : null);
+    ribbon.move(beat, notes[at].note, false);
+
+    /* show each fingering a moment early, so fingers can be ready */
+    let current = at;
+    while (
+      current < to - 1 &&
+      notes[current + 1].time - Math.min(0.14 * perSecond, notes[current].length * 0.4) <= beat
+    )
+      current++;
+    if (current !== at) {
+      if (demo) for (let i = at; i < current; i++) results[i] = true;
+      at = current;
+      showNote();
+      update();
+    }
+    if (!demo) judge(beat, passed);
+    if (beat > last + (demo ? 0.1 : 0.25 * perSecond)) {
+      if (demo) return cancel();
+      const result = timed();
+      stop();
+      return finish(result);
+    }
+    run.frame = requestAnimationFrame(tick);
+  }
+  /* A note counts once it has been held for part of its length. */
+  function judge(beat, passed) {
+    const { from, to, perSecond, held } = run,
+      heardAt = beat - 0.1 * perSecond;
+    if (input.heard !== null && beat > run.first - 0.5) run.joined = true;
+    for (let i = Math.max(from, at - 3); i < Math.min(to, at + 2); i++) {
+      const { note, time, length } = notes[i];
+      if (input.heard === note && heardAt >= time - 0.12 * perSecond && heardAt < time + length)
+        held[i] += passed;
+      if (results[i] !== undefined) continue;
+      const late = ear.on ? time + length : time + 0.27 * perSecond;
+      if (held[i] >= Math.min(0.28, (length / perSecond) * 0.38)) {
+        results[i] = true;
+        react('sound');
+        update();
+      } else if (heardAt > late && run.joined) {
+        results[i] = false;
+        update();
+      }
+    }
+  }
+  /* By touch, any tap near the start of a note plays it. */
+  function tapBeat() {
+    const beat = position(),
+      { from, to, perSecond, playing } = run;
+    if (beat < run.first - 0.35 * perSecond) return;
+    run.joined = true;
+    let best = -1,
+      least = 0.24 * perSecond;
+    for (let i = Math.max(from, at - 3); i < Math.min(to, at + 4); i++) {
+      const away = Math.abs(beat - notes[i].time);
+      if (results[i] === undefined && away < least) [best, least] = [i, away];
+    }
+    if (best < 0) return react('bad');
+    results[best] = true;
+    react('sound');
+    playing.push(blow(notes[best].note, { length: (notes[best].length / perSecond) * 0.85, volume: 0.26 }));
+    update();
+  }
+  /* Stop, and go back to where the player was. */
+  function cancel() {
+    const back = run.demo ? run.back : range[0];
+    stop();
+    at = back;
+    results = notes.slice(0, at).map(() => true);
+    prompt();
+  }
+
+  /* ---- the end of a run ---- */
+
+  /* How it went: a line to show, and the level reached if any. */
+  function learned() {
+    const total = slips.filter(Boolean).length;
+    if (mode === LEARN)
+      return {
+        reached: LEARN,
+        line: total
+          ? `Every note found, with ${total} ${total === 1 ? 'slip' : 'slips'} on the way.`
+          : 'Every note found, first time.',
+      };
+    if (peeks > Math.max(1, end / 12))
+      return { line: `You peeked ${peeks} times. Run it once more in Learn, then try again.` };
+    return {
+      reached: MEMORY,
+      line: peeks
+        ? `From memory, with ${peeks === 1 ? 'one peek' : `${peeks} peeks`}.`
+        : 'All of it, from memory.',
+    };
+  }
+  function timed() {
+    const { from, to, joined } = run;
+    if (!joined) return { unheard: true, line: 'I couldn’t hear you, so you decide. How was that?' };
+    let good = 0;
+    for (let i = from; i < to; i++) {
+      if (results[i]) good++;
+      else slips[i]++;
+      if (i > from) recordMove(notes[i - 1].note, notes[i].note, Boolean(results[i]));
+    }
+    const percent = Math.round((100 * good) / (to - from));
+    if (percent < 80) return { line: `${percent}% of the notes landed in time.` };
+    if (to - from < end) return { line: `${percent}% on that phrase. Now try the whole tune.` };
+    if (speed < 0.95)
+      return { line: `${percent}% at ${Math.round(speed * 100)}% speed. Try it a notch faster.` };
+    return { reached: IN_TIME, line: `${percent}% of the notes, in time.` };
+  }
+  function reach(level) {
+    if (song.practice || level === undefined) return;
+    const progress = (saved.progress[song.id] ??= [false, false, false]);
+    progress[level] = true;
+    if (level === MEMORY) progress[LEARN] = true;
+  }
+
+  function finish({ reached, unheard, line }) {
+    reach(reached);
+    save();
+    if (looping && mode === IN_TIME) {
+      restart();
+      return say(null, unheard ? '' : line);
+    }
+    const again =
+      (nextMode = mode) =>
+      () => {
+        over.replaceWith(el);
+        mode = nextMode;
+        open();
+      };
+    const leave =
+      (path = '') =>
+      () =>
+        (location.hash = `#/${path}`);
+    const trouble = phrases.map(([a, b]) => slips.slice(a, b).filter(Boolean).length),
+      worst = trouble.indexOf(Math.max(...trouble));
+    const next = song.practice ? null : nextStep(`song/${song.id}`);
+    const choices = [];
+    if (unheard)
+      choices.push(
+        [
+          'In time, start to finish',
+          () => {
+            if (speed >= 0.95) reach(IN_TIME);
+            save();
+            leave()();
+            toast(speed >= 0.95 ? 'Saved: in time' : 'Good. Now try it at full speed.');
+          },
+        ],
+        ['Not yet: go again', again()],
+      );
+    else {
+      if (trouble[worst] > 1 && phrases.length > 1)
+        choices.push([
+          `Loop the hard bit: phrase ${worst + 1}`,
+          () => {
+            range = phrases[worst];
+            looping = true;
+            again(LEARN)();
+          },
+        ]);
+      else if (reached === LEARN) choices.push(['Play it in time', again(IN_TIME)]);
+      else if (reached === IN_TIME) choices.push(['Play it from memory', again(MEMORY)]);
+      else if (reached === MEMORY && next) choices.push([`Next: ${step(next).title}`, leave(next)]);
+      choices.push(['Play it again', again()], ['Done', leave()]);
+    }
+    const over = element(
+      `<div class="page full end"><div class="slot"></div><div><h1>${escape(song.title)}</h1><p role="status">${line}</p><div class="row"></div></div></div>`,
+    );
+    choices.forEach(([text, act], i) => {
+      const choice = element(`<button class="link${i ? '' : ' go'}">${escape(text)}</button>`);
+      choice.onclick = act;
+      $('.row', over).append(choice);
+    });
+    el.replaceWith(over);
+    $('#under').replaceChildren();
+    setSlot($('.slot', over));
+    const celebrate = () => {
+      react('pop');
+      chime([60, 64, 67, 72]);
+    };
+    show({ tilt: 36, turn: -0.55, width: 0.84, y: 0.54 }, { hole: celebrate, body: celebrate });
+    cover(fingering(79));
+    react('spin');
+    setTimeout(() => react('pop'), 420);
+    chime(reached === undefined ? [79, 84] : [79, 84, 88, 91]);
+  }
+
+  function options() {
+    const { shift } = tune,
+      moved = Math.abs(shift);
+    const box = dialog(`<h2>Options</h2>
+      <label>Speed <b>${Math.round(speed * 100)}%</b><input type="range" min="40" max="120" step="5" value="${speed * 100}"></label>
+      ${shift ? `<p>Moved ${moved} semitone${moved > 1 ? 's' : ''} ${shift > 0 ? 'up' : 'down'} to fit your ocarina.</p>` : ''}
+      ${song.mine ? `<a class="link" href="#/edit/${song.id}">Edit this tune</a><button class="link" data-delete>Delete it</button>` : ''}`);
+    $('input', box).oninput = ({ target }) => {
+      speed = target.value / 100;
+      $('b', box).textContent = `${target.value}%`;
+      saved.speeds[song.id] = speed;
+      save();
+    };
+    if (song.mine)
+      $('[data-delete]', box).onclick = () => {
+        saved.tunes = saved.tunes.filter((other) => other.id !== song.id);
+        save();
+        location.hash = '#/';
+      };
+  }
+
+  const ACTIONS = {
+    options,
+    hear: () => (run ? cancel() : start(true)),
+    start: () => (run ? cancel() : start(false)),
+    peek() {
+      peeks++;
+      peeked = true;
+      prompt();
+    },
+    phrase() {
+      range = phrases[(phraseAt(Math.min(at, end - 1)) + 1) % phrases.length];
+      const [first] = range;
+      if (!looping) range = [0, end];
+      restart();
+      if (looping) return;
+      at = first;
+      prompt();
+    },
+    loop() {
+      looping = !looping;
+      range = looping ? phrases[phraseAt(Math.min(at, end - 1))] : [0, end];
+      restart();
+    },
   };
-})();
+  el.addEventListener('click', ({ target }) => {
+    const { do: action, mode: chosen } = target.closest('button')?.dataset ?? {};
+    if (!action && !chosen) return;
+    audio();
+    if (chosen) {
+      mode = Number(chosen);
+      if (mode === MEMORY) [range, looping] = [[0, end], false];
+      return restart();
+    }
+    if (action === 'options' && run) cancel();
+    ACTIONS[action]();
+  });
+
+  function open() {
+    setSlot($('.slot', el));
+    ribbon = createRibbon(notes, $('.lane', el));
+    restart();
+  }
+  return {
+    el,
+    title: song.title,
+    open,
+    microphone() {
+      if (run) cancel();
+      else if (el.isConnected) prompt();
+    },
+    close() {
+      stop();
+      input.close();
+    },
+  };
+}
+
+/* A minute of the moves that trip the player up. */
+export function warmUp(hardMoves) {
+  const easy = [
+    [79, 81],
+    [81, 83],
+    [79, 77],
+    [83, 84],
+    [76, 74],
+  ];
+  const moves = [
+    ...hardMoves,
+    ...easy.filter((move) => !hardMoves.some((hard) => String(hard) === String(move))),
+  ].slice(0, 4);
+  return {
+    id: 'warm-up',
+    title: 'Warm-up',
+    by: hardMoves.length ? 'Built from the moves you miss most' : 'Easy neighbours to start with',
+    practice: true,
+    bpm: 88,
+    notes: moves.flatMap(([a, b]) =>
+      [a, b, a, b, a, a, b].map((note, i) => ({ note, length: i === 6 ? 2 : 1 })),
+    ),
+  };
+}

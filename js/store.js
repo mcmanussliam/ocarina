@@ -1,65 +1,47 @@
 /* What the site remembers, in this browser. */
-(function () {
-  const OC = window.OC,
-    KEY = 'ocarina';
-  const fresh = () => ({
-    v: 1,
-    inst: '12',
-    cal: null,
-    done: {},
-    fe: {},
-    trans: {},
-    tunes: [],
-    speed: {},
-  });
-  let s = fresh();
+const KEY = 'ocarina';
+
+function read() {
   try {
-    const x = JSON.parse(localStorage.getItem(KEY));
-    if (x && x.v === 1) s = { ...s, ...x };
-  } catch (e) {}
-  const store = (OC.store = { s });
-  const local = () => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(store.s));
-    } catch (e) {}
-  };
-  store.save = (set) => {
-    if (set) Object.assign(store.s, set);
-    local();
-  };
-  store.putTune = (t) => {
-    t.up = Date.now();
-    const i = store.s.tunes.findIndex((x) => x.id === t.id);
-    if (i < 0) store.s.tunes.unshift(t);
-    else store.s.tunes[i] = t;
-    store.save();
-  };
-  store.dropTune = (id) => {
-    store.s.tunes = store.s.tunes.filter((t) => t.id !== id);
-    store.save();
-  };
-  /* Which note-to-note moves go well and which don't. */
-  store.move = (a, b, ok) => {
-    if (a === b) return;
-    const k = a + '>' + b,
-      x = store.s.trans[k] || [0, 0];
-    if (x[0] > 40) {
-      x[0] /= 2;
-      x[1] /= 2;
-    }
-    x[0]++;
-    if (!ok) x[1]++;
-    store.s.trans[k] = x;
-  };
-  store.weak = (inst, n = 4) => {
-    const I = OC.INST[inst];
-    return Object.entries(store.s.trans)
-      .map(([k, [t, e]]) => {
-        const [a, b] = k.split('>').map(Number);
-        return { a, b, r: (e + 0.4) / (t + 2) };
-      })
-      .filter((x) => x.r > 0.16 && I.map[x.a] && I.map[x.b])
-      .sort((x, y) => y.r - x.r)
-      .slice(0, n);
-  };
-})();
+    return JSON.parse(localStorage.getItem(KEY)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export const saved = {
+  lessons: {}, // lesson id: true when finished
+  progress: {}, // song id: [learned, in time, from memory]
+  speeds: {}, // song id: 1 is full speed
+  moves: {}, // "79>81": [times tried, times missed]
+  tunes: [], // the player's own songs
+  draft: null, // a tune that isn't finished
+  tuning: null, // semitones from a C ocarina to the player's own
+  ...read(),
+};
+
+export function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(saved));
+  } catch {
+    /* private browsing: it lasts until the page closes */
+  }
+}
+
+/* Remember how moving between two notes went. Older tries count for less. */
+export function recordMove(from, to, clean) {
+  if (from === to) return;
+  let [tried, missed] = saved.moves[`${from}>${to}`] ?? [0, 0];
+  if (tried > 40) [tried, missed] = [tried / 2, missed / 2];
+  saved.moves[`${from}>${to}`] = [tried + 1, missed + (clean ? 0 : 1)];
+}
+/* The moves that go wrong most often, worst first. */
+export const hardMoves = () =>
+  Object.entries(saved.moves)
+    .map(([move, [tried, missed]]) => ({
+      move: move.split('>').map(Number),
+      rate: (missed + 0.4) / (tried + 2),
+    }))
+    .filter(({ rate }) => rate > 0.16)
+    .sort((a, b) => b.rate - a.rate)
+    .map(({ move }) => move);

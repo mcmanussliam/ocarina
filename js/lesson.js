@@ -1,319 +1,266 @@
-/* Technique lessons. The ocarina is the page: tap its holes, hold it to blow, turn it over. */
-(function () {
-  const OC = window.OC,
-    { $, $$, esc } = OC;
-  OC.openLesson = (id, given) => {
-    const inst = OC.store.s.inst,
-      L = given || OC.LESSONS[id],
-      steps = L.steps(inst);
-    let k = 0,
-      input,
-      st = {},
-      raf,
-      dead = false,
-      helped = 0;
-    const t0 = performance.now();
-    const v = OC.el(
-      `<section class="view page one les" tabindex="-1" aria-label="${esc(L.t)}"><div class="slot"></div><div><div class="txt"></div><div class="acts"><button class="a go" data-a="next"></button><button class="a" data-a="back">Back</button><button class="a" data-a="hear">Hear it</button><button class="a" data-a="ear">Listen</button></div></div></section>`,
+/* A lesson, one step at a time. */
+import { audio, blow, chime, now, pluck } from './audio.js';
+import { Input, ear } from './ear.js';
+import { capital, change, fingering, fingers, fullName, noteFor, noteName, shape } from './fingering.js';
+import { Hands } from './hands.js';
+import { cover, covered, react, show, want } from './ocarina.js';
+import { recordMove, save, saved } from './store.js';
+import { $, $$, element, toast } from './ui.js';
+
+const FINGER = { T: 'thumb', 1: 'index', 2: 'middle', 3: 'ring', 4: 'little' };
+
+/* Without an id it's the drill: timed, and nothing to save. */
+export function lesson({ title, steps }, id) {
+  let index = 0,
+    step,
+    done,
+    frame;
+  let at = 0,
+    missed = false; // in a "play" step
+  let held = 0; // seconds, in a "hold" step
+  let shown = 0;
+  const began = Date.now();
+
+  const el = element(`<div class="page full"><div class="slot"></div><div><div class="text"></div>
+    <div class="row"><button class="link go" data-do="next"></button><button class="link" data-do="back">Back</button><button class="link" data-do="hear">Hear it</button><button class="link" data-listen></button></div></div></div>`);
+  const hands = new Hands(() => note(step.notes[at], 'screen'));
+  const input = new Input({
+    start: note,
+    hear: heardPitch,
+    expect: () => (step.type === 'play' ? step.notes[Math.min(at, step.notes.length - 1)] : step.note),
+  });
+
+  function say(text, wrong = false) {
+    $('.say', el).textContent = text;
+    $('.say', el).classList.toggle('wrong', wrong);
+  }
+  function update() {
+    const last = index === steps.length - 1;
+    $('[data-do=next]', el).textContent =
+      done || step.type === 'say' ? (last ? 'Finish' : 'Next') : step.type === 'make' ? 'Show me' : 'Skip';
+    $('[data-do=back]', el).hidden = !index || !id;
+    $('[data-do=hear]', el).hidden = step.type !== 'play' && step.type !== 'hold';
+    $$('.letters i', el).forEach(
+      (letter, i) => (letter.className = done || i < at ? 'played' : i === at ? 'current' : ''),
     );
-    $('#main').append(v);
-    OC.under();
-    OC.useOcarina(inst);
-    OC.setSlot($('.slot', v));
-    v.focus({ preventScroll: true });
-    const q = (s) => $(s, v),
-      S = () => steps[k];
-    const say = (t, bad) => {
-      const e = q('.say');
-      if (e) {
-        e.textContent = t || '';
-        e.classList.toggle('bad', !!bad);
-      }
-    };
-    const hands = new OC.Hands(inst, () => note(S().n[st.n], 'touch'));
-    const pose = () => {
-      const s = S(),
-        th = s.k === 'find' && s.holes[0] === 'LT',
-        look =
-          s.k === 'say'
-            ? { e: 40, y: k % 2 ? 0.55 : -0.5, cy: 0.54 }
-            : th
-              ? { e: 58, y: 0.12, f: Math.PI }
-              : { e: 64, y: 0.1 * Math.sin(k * 2) };
-      return { w: 0.86, cy: 0.53, ...look };
-    };
-    function show() {
-      cancelAnimationFrame(raf);
-      const s = S();
-      st = { n: 0, held: 0, set: {}, ok: false };
-      q('.txt').innerHTML =
-        `${s.k === 'seq' ? `<div class="letters">${s.n.map((m) => `<i>${OC.name(m)}</i>`).join('')}</div>` : ''}<small>${esc(L.t)}, step ${k + 1} of ${steps.length}</small><h1>${esc(s.h)}</h1><p>${esc(s.p || '')}</p>${s.k === 'long' ? '<div class="meter"><i></i></div>' : ''}<div class="say" role="status"></div>`;
-      OC.pose(pose(), {
-        hole: (x, sweep) => tapHole(x, sweep),
-        body: () => touch(),
-        ...(s.k === 'long' ? { press: () => input.padOn(s.m), release: () => input.padOff() } : {}),
-      });
-      if (s.k === 'say' || s.k === 'long') OC.setHoles(OC.holes(inst, s.m));
-      if (s.k === 'long' && !OC.ear.on) say('Press and hold the ocarina');
-      if (s.k === 'find') {
-        OC.setHoles({});
-        OC.want(s.holes);
-        OC.tags(
-          s.holes.map((h) => ({
-            id: h,
-            text: { T: 'thumb', 1: 'index', 2: 'middle', 3: 'ring', 4: 'little' }[h[1]],
-          })),
-        );
-      }
-      if (s.k === 'shape') {
-        st.set = { ...OC.holes(inst, s.from) };
-        OC.setHoles(st.set);
-        say(`You’re on ${OC.fullName(s.from)}`);
-      }
-      if (s.k === 'seq') seq();
-      dock();
-      if (s.k === 'long') hold();
-    }
-    function seq() {
-      const s = S(),
-        m = s.n[st.n],
-        pv = st.n ? s.n[st.n - 1] : null,
-        same = pv === m;
-      $$('.letters i', v).forEach((e, j) => {
-        e.className = j < st.n ? 'ok' : j === st.n ? 'cur' : '';
-      });
-      if (m == null) return;
-      const d = pv != null ? OC.diff(inst, pv, m) : null;
-      if (OC.ear.on) {
-        OC.want([]);
-        OC.tags([]);
-        OC.setHoles(OC.holes(inst, m), d);
-      } else hands.aim(same ? null : pv, m);
-      say(
-        pv == null
-          ? OC.ear.on
-            ? OC.shape(inst, m)
-            : 'Touch the ocarina to blow'
-          : same
-            ? 'Same again: “too”'
-            : d.text,
-      );
-    }
-    function dock() {
-      const s = S(),
-        last = k === steps.length - 1,
-        n = q('[data-a=next]');
-      n.textContent =
-        st.ok || s.k === 'say' ? (last ? 'Finish' : 'Next') : s.k === 'shape' ? 'Show me' : 'Skip';
-      q('[data-a=back]').hidden = !k || !!L.drill;
-      q('[data-a=hear]').hidden = !(s.k === 'seq' || s.k === 'long');
-      OC.micMark();
-    }
-    function good(t) {
-      if (st.ok) return;
-      st.ok = true;
-      OC.want([]);
-      OC.tags([]);
-      say(t || 'That’s it');
-      OC.chime([79, 84]);
-      OC.haptics();
-      OC.react('good');
-      dock();
-      if (S().k === 'shape') {
-        const at = k;
-        setTimeout(() => !dead && k === at && next(), 750);
-      }
-    }
-    function next() {
-      k++;
-      if (k < steps.length) return show();
-      dead = true;
-      if (!L.drill) {
-        OC.store.s.done[id] = 1;
-        OC.store.save();
-      }
-      close();
-      if (L.drill) {
-        const s = Math.round((performance.now() - t0) / 1000);
-        OC.toast(`${steps.length} fingerings in ${s} seconds${helped ? `, ${helped} shown` : ''}`, 4000);
-      } else {
-        OC.chime();
-        OC.react('spin');
-        setTimeout(() => OC.react('pop'), 400);
-      }
-    }
-    function hold() {
-      let l = performance.now();
-      const f = (n) => {
-        if (dead || S().k !== 'long') return;
-        const dt = Math.min(0.25, (n - l) / 1000),
-          s = S();
-        l = n;
-        const on = input.playing === s.m;
-        if (!st.ok) {
-          st.held = on ? st.held + dt : Math.max(0, st.held - dt * 0.7);
-          const b = q('.meter i');
-          if (b) b.style.width = Math.min(100, (100 * st.held) / s.s) + '%';
-          if (on && !OC.ear.on) OC.react('breath', 0.1);
-          if (st.held >= s.s) {
-            OC.react('breath', 0);
-            good('Steady. Lovely.');
-          } else if (on && !st.wob) say('Keep going');
-        }
-        raf = requestAnimationFrame(f);
+  }
+
+  function open() {
+    cancelAnimationFrame(frame);
+    step = steps[index];
+    done = missed = false;
+    at = held = 0;
+    const { type } = step,
+      letters =
+        type === 'play'
+          ? `<div class="letters">${step.notes.map((n) => `<i>${noteName(n)}</i>`).join('')}</div>`
+          : '';
+    $('.text', el).innerHTML =
+      `${letters}<small>${title}, step ${index + 1} of ${steps.length}</small><h1>${step.title}</h1><p>${step.text}</p>
+      ${type === 'hold' ? '<div class="meter"><i></i></div>' : ''}<p class="say" role="status"></p>`;
+    const below = type === 'find' && step.holes.includes('LT');
+    const pose = below
+      ? { tilt: 58, turn: 0.12, flip: Math.PI }
+      : type === 'say'
+        ? { tilt: 40, turn: index % 2 ? 0.55 : -0.5 }
+        : { tilt: 64, turn: 0.1 * Math.sin(index * 2) };
+    const holding = { press: () => input.press(step.note), release: () => input.release() };
+    show(
+      { width: 0.86, y: 0.53, ...pose },
+      { hole: touchHole, body: touchBody, ...(type === 'hold' && holding) },
+    );
+    if (type === 'say') cover(fingering(step.note));
+    if (type === 'hold') {
+      cover(fingering(step.note));
+      if (!ear.on) say('Press and hold the ocarina');
+      let last = performance.now();
+      const tick = (time) => {
+        hold((time - last) / 1000);
+        last = time;
+        frame = requestAnimationFrame(tick);
       };
-      raf = requestAnimationFrame(f);
+      frame = requestAnimationFrame(tick);
     }
-    function note(m, src) {
-      const s = S();
-      if (!s || st.ok) return;
-      if (s.k === 'seq') {
-        if (m === s.n[st.n]) {
-          const pv = st.n ? s.n[st.n - 1] : null;
-          if (src === 'touch') OC.blow(m, 0, 0.45, 0.26);
-          OC.react('sound');
-          if (pv != null) {
-            OC.store.move(pv, m, !st.bad);
-            OC.react('lean', m > pv ? 0.5 : m < pv ? -0.5 : 0);
-          }
-          st.bad = 0;
-          st.n++;
-          if (st.n === s.n.length) {
-            $$('.letters i', v).forEach((e) => (e.className = 'ok'));
-            good('That’s it');
-          } else seq();
-        } else if (st.n === 0 || m !== s.n[st.n - 1]) {
-          st.bad = 1;
-          OC.react('bad');
-          say(`That’s ${OC.fullName(m)}. ${OC.diff(inst, m, s.n[st.n]).text}`, 1);
-        }
-      }
-      if (s.k === 'long') {
-        if (m === s.m) OC.react('sound');
-        else say(`That’s ${OC.fullName(m)}. ${OC.diff(inst, m, s.m).text}`, 1);
-      }
-      if (s.k === 'shape' && m === s.m) {
-        OC.setHoles(OC.holes(inst, m));
-        good();
-      }
+    if (type === 'find') {
+      cover([]);
+      want(step.holes, Object.fromEntries(step.holes.map((hole) => [hole, FINGER[hole[1]]])));
     }
-    function touch() {
-      OC.audio();
-      const s = S();
-      if (st.ok) return OC.react('good');
-      if (s.k === 'seq') return hands.left.length ? hands.finish() : note(s.n[st.n], 'touch');
-      if (s.k === 'say') {
-        OC.blow(s.m, 0, 0.4, 0.22);
-        OC.react('sound');
-      }
+    if (type === 'make') {
+      cover(fingering(step.from));
+      say(`You’re on ${fullName(step.from)}`);
     }
-    function tapHole(x, sweep) {
-      OC.audio();
-      const s = S();
-      if (s.k === 'find') {
-        if (s.holes.includes(x) && !st.set[x]) {
-          st.set[x] = 1;
-          OC.setHoles(st.set);
-          OC.pluck(72 + 2 * Object.keys(st.set).length, OC.now(), 0.1);
-          const left = s.holes.filter((h) => !st.set[h]);
-          OC.want(left);
-          if (!left.length) good('All covered');
-        } else if (!s.holes.includes(x) && !sweep) OC.react('bad');
-        return;
-      }
-      if (s.k === 'shape' && !st.ok) {
-        if (st.set[x]) delete st.set[x];
-        else st.set[x] = 1;
-        OC.setHoles(st.set);
-        const m = OC.noteFromHoles(inst, st.set);
-        if (m != null) {
-          OC.blow(m, 0, 0.4, 0.22);
-          OC.react('sound');
-          if (m === s.m) good();
-          else say(`That makes ${OC.fullName(m)}`);
-        } else say('');
-        return;
-      }
-      if (s.k === 'seq' && !st.ok) {
-        if (OC.ear.on || !hands.left.length) return touch();
-        if (!hands.tap(x) && !sweep) {
-          OC.react('bad');
-          say(`${OC.fingers([x]).replace(/^./, (c) => c.toUpperCase())} stays where it is`, 1);
-        }
-        return;
-      }
-      touch();
+    if (type === 'play') prompt();
+    update();
+  }
+  function next() {
+    if (++index < steps.length) return open();
+    if (id) {
+      saved.lessons[id] = true;
+      save();
+      chime();
+      react('spin');
+      setTimeout(() => react('pop'), 400);
+    } else
+      toast(
+        `${steps.length} fingerings in ${Math.round((Date.now() - began) / 1000)} seconds${shown ? `, ${shown} shown` : ''}`,
+      );
+    location.hash = '#/';
+  }
+  function good(text) {
+    done = true;
+    want([]);
+    say(text);
+    chime([79, 84]);
+    react('good');
+    update();
+    const now = index;
+    if (step.type === 'make') setTimeout(() => el.isConnected && index === now && next(), 750);
+  }
+  const wrong = (heard, wanted) => say(`That’s ${fullName(heard)}. ${change(heard, wanted).text}`, true);
+
+  /* play: say what to do for the current note */
+  function prompt() {
+    const wanted = step.notes[at],
+      from = step.notes[at - 1],
+      moves = from && change(from, wanted);
+    if (ear.on) {
+      hands.left = [];
+      want([]);
+      cover(fingering(wanted), moves?.moving);
+    } else hands.aim(from ?? wanted, wanted);
+    say(
+      !moves
+        ? ear.on
+          ? shape(wanted)
+          : 'Touch the ocarina to blow'
+        : from === wanted
+          ? 'Same again: “too”'
+          : moves.text,
+    );
+    update();
+  }
+  function note(heard, source) {
+    if (done) return;
+    if (step.type === 'hold') {
+      if (heard === step.note) react('sound');
+      else wrong(heard, step.note);
     }
-    input = new OC.Input({
-      near: () => {
-        const s = S();
-        return s ? (s.k === 'seq' ? s.n[Math.min(st.n, s.n.length - 1)] : s.m) : null;
-      },
-      on: note,
-      live: (m) => {
-        const s = S();
-        if (!s || s.k !== 'long' || m == null || st.ok) return;
-        const c = m - s.m;
-        st.wob = Math.abs(c) > 0.3 && Math.abs(c) < 1;
-        if (st.wob) say(c < 0 ? 'Sagging: a little more air' : 'Pushing: a little less air', 1);
-      },
-    });
-    function close() {
-      if (!OC.lessonView) return;
-      dead = true;
-      cancelAnimationFrame(raf);
-      input.dispose();
-      OC.react('breath', 0);
-      v.remove();
-      OC.lessonView = null;
-      if (OC.leave) OC.leave();
+    if (step.type === 'make' && heard === step.note) {
+      cover(fingering(heard));
+      good('That’s it');
     }
-    const act = (a) => {
-      const s = S();
-      if (a === 'back' && k && !L.drill) {
-        k--;
-        show();
-      }
-      if (a === 'ear') OC.mic();
-      if (a === 'next') {
-        if (s.k === 'shape' && !st.ok) {
-          helped++;
-          st.ok = true;
-          OC.setHoles(OC.holes(inst, s.m));
-          say(OC.shape(inst, s.m));
-          OC.blow(s.m, 0, 0.7);
-          dock();
-        } else next();
-      }
-      if (a === 'hear' && (s.k === 'long' || s.k === 'seq')) {
-        const ns = s.k === 'long' ? [s.m] : s.n;
-        input.mute(true);
-        ns.forEach((m, j) => {
-          OC.blow(m, OC.now() + 0.05 + j * 0.55, s.k === 'long' ? 2 : 0.5);
-        });
-        setTimeout(() => !dead && input.mute(false), ns.length * 550 + 300);
-      }
-    };
-    v.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      OC.audio();
-      act(b.dataset.a);
-    });
-    OC.view = { mic: () => show() };
-    OC.lessonView = {
-      v,
-      close,
-      input,
-      get k() {
-        return k;
-      },
-      S,
-      next,
-      tapHole,
-      touch,
-      note,
-    };
-    show();
+    if (step.type !== 'play') return;
+    const wanted = step.notes[at],
+      from = step.notes[at - 1];
+    if (heard === wanted) {
+      if (source === 'screen') blow(heard, { length: 0.45, volume: 0.26 });
+      react('sound');
+      if (from) recordMove(from, heard, !missed);
+      missed = false;
+      at++;
+      if (at === step.notes.length) good('That’s it');
+      else prompt();
+    } else if (heard !== from) {
+      missed = true;
+      react('bad');
+      wrong(heard, wanted);
+    }
+  }
+  /* hold: fill the meter while the note lasts */
+  function hold(passed) {
+    if (done) return;
+    const on = input.playing === step.note;
+    held = Math.max(0, held + Math.min(0.25, passed) * (on ? 1 : -0.7));
+    $('.meter i', el).style.width = `${Math.min(100, (100 * held) / step.seconds)}%`;
+    if (on && !ear.on) react('breath', 0.1);
+    if (held < step.seconds) return;
+    react('breath', 0);
+    good('Steady. Lovely.');
+  }
+  function heardPitch(pitch) {
+    if (step.type !== 'hold' || pitch === null || done) return;
+    const off = pitch - step.note;
+    if (Math.abs(off) > 0.3 && Math.abs(off) < 1)
+      say(off < 0 ? 'Sagging: a little more air' : 'Pushing: a little less air', true);
+    else if (Math.abs(off) <= 0.3) say('Keep going');
+  }
+
+  function touchBody() {
+    audio();
+    if (done) return react('good');
+    if (step.type === 'say') {
+      blow(step.note, { length: 0.4, volume: 0.22 });
+      react('sound');
+    }
+    if (step.type !== 'play') return;
+    if (hands.left.length) hands.finish();
+    else note(step.notes[at], 'screen');
+  }
+  function touchHole(hole, swept) {
+    audio();
+    if (done || step.type === 'say') return touchBody();
+    if (step.type === 'find') {
+      if (!step.holes.includes(hole)) return swept || react('bad');
+      if (covered.has(hole)) return;
+      cover([...covered, hole]);
+      pluck(72 + 2 * covered.size, { at: now() });
+      want(step.holes.filter((other) => !covered.has(other)));
+      if (covered.size === step.holes.length) good('All covered');
+    }
+    if (step.type === 'make') {
+      cover(covered.has(hole) ? [...covered].filter((other) => other !== hole) : [...covered, hole]);
+      const made = noteFor(covered);
+      if (!made) return say('');
+      blow(made, { length: 0.4, volume: 0.22 });
+      react('sound');
+      if (made === step.note) good('That’s it');
+      else say(`That makes ${fullName(made)}`);
+    }
+    if (step.type === 'play') {
+      if (ear.on || !hands.left.length) return touchBody();
+      if (hands.tap(hole) || swept) return;
+      react('bad');
+      say(`${capital(fingers([hole]))} stays where it is`, true);
+    }
+  }
+
+  const ACTIONS = {
+    back() {
+      index--;
+      open();
+    },
+    next() {
+      if (step.type !== 'make' || done) return next();
+      shown++;
+      done = true;
+      cover(fingering(step.note));
+      say(shape(step.note));
+      blow(step.note, { length: 0.7 });
+      update();
+    },
+    hear() {
+      const notes = step.notes ?? [step.note],
+        length = step.notes ? 0.5 : 2;
+      input.mute(true);
+      notes.forEach((note, i) => blow(note, { at: now() + 0.05 + i * 0.55, length }));
+      setTimeout(() => input.mute(false), notes.length * 550 + length * 500);
+    },
   };
-})();
+  el.addEventListener('click', ({ target }) => {
+    const action = target.closest('[data-do]')?.dataset.do;
+    if (!action) return;
+    audio();
+    ACTIONS[action]();
+  });
+  return {
+    el,
+    title,
+    open,
+    microphone: open,
+    close() {
+      cancelAnimationFrame(frame);
+      input.close();
+      react('breath', 0);
+    },
+  };
+}
