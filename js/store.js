@@ -17,6 +17,7 @@ export const saved = {
   tunes: [], // the player's own songs
   draft: null, // a tune that isn't finished
   tuning: null, // semitones from a C ocarina to the player's own
+  pitches: {}, // note: the pitch it sounds on the player's own
   ...read(),
 };
 

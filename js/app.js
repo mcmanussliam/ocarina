@@ -19,8 +19,9 @@ import { arrange } from './notation.js';
 import { cover, covered, react, setSlot, show } from './ocarina.js';
 import { player, warmUp } from './player.js';
 import { PARTS, allSongs, findSong, nextStep, step } from './songs.js';
-import { hardMoves, save, saved } from './store.js';
-import { $, $$, dialog, element, escape, toast } from './ui.js';
+import { hardMoves, saved } from './store.js';
+import { tuner } from './tuner.js';
+import { $, $$, element, escape, toast } from './ui.js';
 
 /* ---- the ocarina as an instrument ---- */
 
@@ -60,6 +61,7 @@ const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase
 
 function sections() {
   const practice = [
+    { path: 'tune', title: 'Tune it', about: 'Match every note to your ocarina' },
     { path: 'warm-up', title: 'Warm-up', about: 'The moves you find hardest' },
     { path: 'drill', title: 'Fingering drill', about: 'Eight notes, as fast as you can' },
   ];
@@ -162,12 +164,14 @@ function free() {
       `<button data-note="${note}" aria-label="${fullName(note)}: ${shape(note)}">${drawing(note)}${capital(fullName(note))}</button>`,
   ).join('');
   const el = element(`<div class="page free"><div class="slot"></div>
-    <p class="hint" role="status"></p><div class="row"><button class="link" data-listen></button><button class="link" data-match>Match my ocarina</button></div>
+    <p class="hint" role="status"></p><div class="needle" hidden><span></span><i></i></div>
+    <div class="row"><button class="link" data-listen></button><a class="link" href="#/tune">Tune to my ocarina</a></div>
     <h2>Fingerings</h2><p>White holes are covered. Sharps can vary by maker, so check the chart that came with yours.</p><div class="chart">${chart}</div></div>`);
   const letter = element('<div class="letter"></div>'),
     slot = $('.slot', el);
   let played = [],
     hints = 0,
+    off = 0,
     quiet;
 
   function hint(text) {
@@ -197,18 +201,17 @@ function free() {
     },
     hear(pitch) {
       if (pitch === null || input.heard === null) return;
-      const off = pitch - input.heard;
-      hint(
-        Math.abs(off) < 0.15
-          ? `${capital(fullName(input.heard))}, in tune.`
-          : off < 0
-            ? 'A little more air.'
-            : 'A little less air.',
-      );
+      /* follow the average, so the needle is easy to read */
+      const now = (pitch - input.heard) * 100;
+      off = Math.abs(now - off) > 40 ? now : off + (now - off) * 0.12;
+      const cents = Math.round(off),
+        side = cents > 0 ? 'sharp' : 'flat';
+      $('.needle i', el).style.left = `${50 + Math.max(-50, Math.min(50, off))}%`;
+      $('.needle span', el).textContent =
+        `${capital(fullName(input.heard))}, ${Math.abs(cents) < 6 ? 'in tune' : `${Math.abs(cents)} cents ${side}`}`;
     },
   });
   el.addEventListener('click', ({ target }) => {
-    if (target.closest('[data-match]')) return match();
     const note = Number(target.closest('[data-note]')?.dataset.note);
     if (!note) return;
     blow(note, { length: 0.7, volume: 0.28 });
@@ -217,8 +220,10 @@ function free() {
     react('sound');
   });
   const microphone = () => {
-    $('[data-match]', el).hidden = !ear.on;
-    hint(ear.on ? 'Listening. Play any note.' : HINTS[0]);
+    $('.hint', el).hidden = ear.on;
+    $('.needle', el).hidden = !ear.on;
+    $('.needle span', el).textContent = 'Play any note.';
+    hint(HINTS[0]);
   };
   return {
     el,
@@ -244,37 +249,6 @@ function free() {
   };
 }
 
-/* Find the key and tuning of the player's own ocarina from a long G. */
-function match() {
-  const box = dialog(
-    `<h2>Play G and hold it</h2><p>${shape(79)}. This finds your ocarina’s key and tuning, so the site sounds in tune with you.</p>${drawing(79)}<div class="meter"><i></i></div>`,
-  );
-  const heard = [];
-  const input = new Input({
-    start() {},
-    hear(_, pitch) {
-      if (pitch === null) return heard.splice(-2);
-      if (heard.length && Math.abs(heard.at(-1) - pitch) > 0.6) heard.length = 0;
-      heard.push(pitch);
-      $('.meter i', box).style.width = `${heard.length}%`;
-      if (heard.length < 100) return;
-      const middle = heard.slice(25).sort((a, b) => a - b)[37] - 79,
-        key = Math.round(middle),
-        cents = Math.round((middle - key) * 100);
-      box.close();
-      saved.tuning = Math.round(middle * 100) / 100;
-      save();
-      chime();
-      react('spin');
-      react('pop');
-      toast(
-        `In ${noteName(72 + key)}, ${Math.abs(cents) > 4 ? `${Math.abs(cents)} cents ${cents > 0 ? 'sharp' : 'flat'}` : 'in tune'}`,
-      );
-    },
-  });
-  box.addEventListener('close', () => input.close());
-}
-
 /* ---- pages ---- */
 
 function pageFor(address) {
@@ -285,6 +259,7 @@ function pageFor(address) {
   if (kind === 'lesson' && lessons[id]) return lesson(lessons[id], id);
   if (kind === 'warm-up') return player(warmUp(hardMoves()));
   if (kind === 'drill') return lesson(drill());
+  if (kind === 'tune') return tuner();
   if (kind === 'add') return maker();
   if (kind === 'edit' && song?.mine) return maker(song);
   return home();
@@ -327,6 +302,8 @@ function microphoneChanged() {
 }
 ear.changed = () => {
   microphoneChanged();
+  if (ear.on && saved.tuning === null && !$('.tuner'))
+    toast('To hear you better, tune it to your ocarina first, under Practice.');
   page.microphone?.();
 };
 

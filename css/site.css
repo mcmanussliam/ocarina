@@ -279,6 +279,61 @@ footer {
   fill: #06101f;
 }
 
+.needle {
+  position: relative;
+  margin-top: 0.75rem;
+  padding-bottom: 1rem;
+  background: linear-gradient(#282c28, #282c28) 0 100% / 100% 2px no-repeat;
+}
+.needle::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  height: 10px;
+  margin-left: -1px;
+  background: var(--soft);
+}
+.needle i {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+/* Tuning */
+.tuner .slot {
+  height: min(38svh, 58vw, 340px);
+}
+.notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: 0 1.5rem;
+  margin-top: 0.5rem;
+}
+.notes button {
+  display: flex;
+  justify-content: space-between;
+  min-height: 44px;
+  align-items: center;
+  color: var(--soft);
+}
+.notes b {
+  font-weight: 600;
+}
+.notes :is(button:hover, .current, b) {
+  color: var(--ink);
+}
+.notes .current b {
+  text-decoration: underline 2px;
+  text-underline-offset: 0.22em;
+}
+
 /* Songs and lessons fill the screen once, without scrolling. */
 .full {
   display: grid;

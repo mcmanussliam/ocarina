@@ -1,20 +1,23 @@
 /* From sound to notes. */
 
 /* The pitch of about 40 ms of sound, by McLeod's normalised square difference. `note` is a MIDI number
-   with a fraction, or null if there is no clear pitch. `loudness` is the root mean square. */
+   with a fraction, or null if there is no clear pitch. `loudness` is the root mean square of just the last
+   10 ms, so the short gaps between tongued notes stand out. */
 export function detect(sound, sampleRate) {
   const size = sound.length,
     half = size / 2,
     silent = { note: null };
   let energy = 0,
-    first = 0;
+    first = 0,
+    latest = 0;
   for (let i = 0; i < size; i++) {
     energy += sound[i] ** 2;
     if (i < half) first += sound[i] ** 2;
+    if (i >= size * 0.75) latest += sound[i] ** 2;
   }
-  const loudness = Math.sqrt(energy / size);
+  const loudness = Math.sqrt(latest / (size / 4));
   silent.loudness = loudness;
-  if (loudness < 0.006) return silent;
+  if (energy / size < 0.006 ** 2) return silent;
 
   /* how alike the sound is to itself, a little later: near 1 after each whole cycle */
   const longest = Math.min(half - 2, Math.ceil(sampleRate / 200)),
@@ -83,12 +86,14 @@ export class NoteTracker {
     this.quietSince = null;
     this.dipSince = null;
     this.time = 0;
+    this.pitch = 0;
   }
   end(time) {
     if (this.note !== null) this.stop(this.note, time);
     this.note = null;
   }
-  push({ note, loudness }, time) {
+  /* `wanted` is the note the player is going for, if known. It gets the benefit of the doubt. */
+  push({ note, loudness }, time, wanted) {
     if (note === null) {
       /* loud but unclear is a blur between notes, not silence */
       const blur = loudness > Math.max(0.008, this.peak * 0.45) && time - this.time < 0.22;
@@ -119,14 +124,20 @@ export class NoteTracker {
         this.end(time);
       }
     }
-    const nearest = Math.round(note);
-    if (Math.abs(note - nearest) > 0.46) return;
-    if (nearest !== this.candidate) {
+    /* stay on a note until the pitch has clearly left it, so it can't flicker between two */
+    const near = (other, reach) => other !== null && Math.abs(note - other) < reach;
+    const nearest = near(this.note, 0.62) ? this.note : near(wanted ?? null, 0.6) ? wanted : Math.round(note);
+    const sliding = Math.abs(note - this.pitch) > 0.3;
+    this.pitch = note;
+    if (nearest !== this.note && nearest !== wanted && !near(nearest, 0.46)) return;
+    /* a note counts once it has settled: a pitch on the move is a scoop, or fingers changing */
+    if (nearest !== this.candidate || (sliding && nearest !== this.note)) {
       this.candidate = nearest;
       this.seen = 0;
       this.since = time;
     }
-    if (++this.seen >= 3 && time - this.since >= 0.034 && nearest !== this.note) {
+    const settled = this.note === null || nearest === wanted ? 0.034 : 0.045;
+    if (++this.seen >= 3 && time - this.since >= settled && nearest !== this.note) {
       this.end(this.since);
       this.note = nearest;
       this.peak = loudness;

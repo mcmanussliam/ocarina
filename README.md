@@ -27,6 +27,7 @@ Then open <http://localhost:8000>. The microphone needs `localhost` or HTTPS.
 | `ocarina.js`, `gl.js`, `shape.js`      | The 3D ocarina, a small WebGL renderer and the ocarina's shape  |
 | `audio.js`                             | Sound                                                           |
 | `ear.js`, `pitch.js`, `capture.js`     | The microphone, and turning sound into notes                    |
+| `tuner.js`, `tuning.js`                | Tuning to the player's own ocarina, note by note                |
 | `store.js`, `ui.js`                    | Progress, saved in the browser, and page helpers                |
 
 `sw.js` keeps a copy of the site so that it opens at once and works offline. If you add a file, add it there and to the preload list in `index.html`.

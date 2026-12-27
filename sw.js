@@ -27,6 +27,8 @@ const FILES = [
   'js/shape.js',
   'js/songs.js',
   'js/store.js',
+  'js/tuner.js',
+  'js/tuning.js',
   'js/ui.js',
 ];
 

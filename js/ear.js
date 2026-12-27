@@ -4,6 +4,7 @@ import { LOWEST, HIGHEST } from './fingering.js';
 import { react } from './ocarina.js';
 import { NoteTracker, detect } from './pitch.js';
 import { saved } from './store.js';
+import { noteOf } from './tuning.js';
 import { dialog } from './ui.js';
 
 export const ear = { on: false, changed() {} };
@@ -29,7 +30,14 @@ async function start() {
     const heard = time < deafUntil ? { note: null, loudness: 0 } : detect(samples, context.sampleRate);
     for (const listen of listeners) listen(heard, time);
   };
-  source.connect(capture).connect(context.destination);
+  /* An ocarina sounds between these, so shut out breath on the microphone, hum and hiss. */
+  const filter = (type, frequency) => new BiquadFilterNode(context, { type, frequency, Q: -3 });
+  source
+    .connect(filter('highpass', 300))
+    .connect(filter('highpass', 300))
+    .connect(filter('lowpass', 3500))
+    .connect(capture)
+    .connect(context.destination);
 }
 function stop() {
   stream?.getTracks().forEach((track) => track.stop());
@@ -78,7 +86,7 @@ export class Input {
       let note = this.muted || heard.note === null ? null : this.place(heard.note);
       if (note < LOWEST - 7 || note > HIGHEST + 7) note = null;
       if (this.muted) this.tracker.reset();
-      else this.tracker.push({ note, loudness }, time);
+      else this.tracker.push({ note, loudness }, time, options.expect?.());
       if (note !== null && Math.round(note) === this.tracker.note) this.last = heard.note;
       react('breath', note === null ? 0 : loudness);
       options.hear?.(note, heard.note);
@@ -91,10 +99,10 @@ export class Input {
   get playing() {
     return this.pressed ?? this.heard;
   }
-  /* From the pitch heard to the note fingered. Until the ocarina is matched, work out which octave it
+  /* From the pitch heard to the note fingered. Until the ocarina is tuned, work out which octave it
      plays in, and only think again when a new note starts. */
   place(pitch) {
-    if (saved.tuning !== null) return pitch - saved.tuning;
+    if (saved.tuning !== null) return noteOf(pitch);
     const sameNote = this.heard !== null && Math.abs(pitch - this.last) < 0.7;
     if (!sameNote) {
       const wanted = this.options.expect?.(),
