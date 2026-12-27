@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ocarina</title>
+    <meta
+      name="description"
+      content="Learn the 12-hole ocarina, one tune at a time. Nine short lessons and 35 songs, with a 3D ocarina that shows every fingering and can listen to you play."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101110" />
+    <meta property="og:title" content="Ocarina" />
+    <meta property="og:description" content="Learn the 12-hole ocarina, one tune at a time." />
+    <meta name="apple-mobile-web-app-title" content="Ocarina" />
+    <link rel="manifest" href="site.webmanifest" />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="css/site.css" />
+  </head>
+  <body>
+    <div id="app">
+      <a class="skip" href="#main">Skip to content</a>
+      <header class="bar">
+        <a class="mark" href="#/" aria-label="Ocarina, home"
+          ><svg viewBox="4 14 396 240" aria-hidden="true">
+            <path
+              d="M16 104C24 60 84 24 170 22C260 22 350 62 388 106C384 130 330 170 214 184L206 250H134L126 180C60 168 18 142 16 104Z"
+            /></svg
+          ><span>Ocarina</span></a
+        >
+        <nav aria-label="Main">
+          <a href="#/" data-t="learn">Learn</a><a href="#/songs" data-t="songs">Songs</a
+          ><a href="#/play" data-t="ocarina">Play</a>
+        </nav>
+        <div class="util"></div>
+      </header>
+      <div id="under"></div>
+      <div id="stage"></div>
+      <div id="tags"></div>
+      <main id="main" tabindex="-1">
+        <noscript
+          ><p style="padding: 40px 20px">
+            This site needs JavaScript to draw the ocarina and make sound.
+          </p></noscript
+        >
+      </main>
+    </div>
+    <script src="js/music.js"></script>
+    <script src="js/songs.js"></script>
+    <script src="js/ocarina.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/store.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/keys.js"></script>
+    <script src="js/models.js"></script>
+    <script src="js/lessons.js"></script>
+    <script src="js/player.js"></script>
+    <script src="js/lesson.js"></script>
+    <script src="js/maker.js"></script>
+    <script src="js/app.js"></script>
+    <script type="module" src="js/model.js"></script>
+  </body>
+</html>
