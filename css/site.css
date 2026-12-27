@@ -152,6 +152,27 @@ nav button {
   top: 0.5rem;
 }
 
+/* Tapping and holding play the ocarina, so they mustn't select text or open the phone's menu. */
+#stage,
+nav,
+button,
+.ed {
+  -webkit-user-select: none;
+  user-select: none;
+}
+@media (pointer: coarse) {
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
 /* The ocarina is drawn behind the page, wherever a .slot is. */
 #under,
 #stage,

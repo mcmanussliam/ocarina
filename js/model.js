@@ -688,6 +688,7 @@ if (gl) {
     wake();
   };
   cv.addEventListener('pointerup', up);
+  cv.addEventListener('contextmenu', (e) => e.preventDefault());
   cv.addEventListener('pointercancel', (e) => up(e, true));
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) wake();
