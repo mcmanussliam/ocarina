@@ -362,7 +362,6 @@ if (gl) {
     place();
     gl.render(scene, cam);
     tags();
-    caps();
     if (M.onframe) M.onframe(dt);
     /* it floats while you're using it, then rests to save the battery */
     if (still ? awakeT < 2.5 : awakeT < 40) raf = requestAnimationFrame(tick);
@@ -401,31 +400,6 @@ if (gl) {
       t.el.style.opacity = p.f > 0.15 ? 1 : 0;
     }
   }
-  /* keyboard letters on the holes */
-  let C_ = [];
-  const caps = () => {
-    for (const c of C_) {
-      const p = proj(M.cur.holes[c.id]),
-        sm = c.id[1] === 's';
-      c.el.style.transform = `translate(${p.x.toFixed(1)}px,${(p.y - (sm ? 15 : 0)).toFixed(1)}px) translate(-50%,-50%)`;
-      c.el.style.opacity = p.f > 0.15 ? 1 : 0;
-      c.el.classList.toggle('on', !!M.holes[c.id]);
-    }
-  };
-  M.caps = (ids) => {
-    C_.forEach((c) => c.el.remove());
-    C_ = (ids || [])
-      .filter((id) => M.cur && M.cur.holes[id])
-      .map((id) => {
-        const el = document.createElement('span');
-        el.className = 'cap' + (id[1] === 's' ? ' sm' : '');
-        el.setAttribute('aria-hidden', 'true');
-        el.textContent = OC.keyOf[id];
-        tagBox.append(el);
-        return { id, el };
-      });
-    wake();
-  };
   /* small words that stay beside a hole */
   M.tags = (list) => {
     T_.forEach((t) => t.el.remove());
@@ -462,7 +436,6 @@ if (gl) {
       opt = o;
       M.tags([]);
       M.want([]);
-      M.caps([]);
     }
     wake();
   };

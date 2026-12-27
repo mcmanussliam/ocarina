@@ -12,20 +12,6 @@ python3 -m http.server
 
 Then open <http://localhost:8000>. The microphone needs `localhost` or HTTPS.
 
-## Keyboard
-
-Press `?` on any page for its shortcuts. The home row is your fingers:
-
-| Keys            | Fingers                     |
-| --------------- | --------------------------- |
-| `A` `S` `D` `F` | Left hand, little to index  |
-| `J` `K` `L` `;` | Right hand, index to little |
-| `V` `N`         | Thumbs                      |
-| `G` `H`         | The two tiny holes          |
-| `Space`         | Blow                        |
-
-`Shift` with `L` opens the lessons and songs, and with `P` opens Play. `M` turns the microphone on and off.
-
 ## Files
 
 | File                            | What it does                                        |
@@ -36,9 +22,8 @@ Press `?` on any page for its shortcuts. The home row is your fingers:
 | `js/player.js`                  | Playing a song: Learn, In time and Memory           |
 | `js/maker.js`                   | The tune editor                                     |
 | `js/audio.js`, `js/capture.js`  | Sound, microphone and pitch detection               |
-| `js/keys.js`                    | Keyboard control                                    |
 | `js/model.js`, `js/models.js`   | The 3D ocarina and its shape                        |
-| `js/app.js`                     | The front page, Play, settings and addresses        |
+| `js/app.js`                     | The front page, Play and addresses                  |
 | `js/ui.js`                      | Dialogs and note input shared by every page         |
 | `js/store.js`                   | Progress, saved in the browser                      |
 | `sw.js`                         | Keeps the site working offline                      |

@@ -132,13 +132,9 @@ nav {
   padding-top: env(safe-area-inset-top, 0px);
   align-items: center;
 }
-nav a,
-nav button {
+nav a {
   display: flex;
   align-items: center;
-}
-nav button {
-  margin-left: auto;
 }
 .skip {
   position: fixed;
@@ -211,8 +207,7 @@ main :is(a, button, input, textarea, .ed, .notes) {
   min-height: 0;
   height: min(46svh, 60vw, 400px);
 }
-.tag,
-.cap {
+.tag {
   position: absolute;
   left: 0;
   top: 0;
@@ -220,12 +215,6 @@ main :is(a, button, input, textarea, .ed, .notes) {
   font-weight: 600;
   line-height: 20px;
   will-change: transform;
-}
-.cap.on {
-  color: var(--bg);
-}
-.cap.sm {
-  font-size: 12px;
 }
 .flat {
   width: min(100%, 560px);
@@ -326,13 +315,6 @@ footer p {
 }
 .mini .o {
   fill: #06101f;
-}
-.mini text {
-  font:
-    700 21px 'Instrument Sans',
-    sans-serif;
-  text-anchor: middle;
-  fill: #fff;
 }
 
 /* A song, a lesson and the end of a song each fill the screen once. */
@@ -601,9 +583,6 @@ footer p {
   padding: 1.5rem;
   background: var(--fill);
 }
-.sheet.big {
-  width: min(46rem, 100%);
-}
 .sheet > h2 {
   font-size: 1.5rem;
   letter-spacing: -0.045em;
@@ -661,31 +640,6 @@ input[type='range'] {
 .file {
   padding: 0.6rem 0;
   cursor: pointer;
-}
-.help {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 1.5rem 3rem;
-  margin: 1rem 0;
-}
-.help dl div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.2rem 0;
-}
-.help dt {
-  order: 2;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.help dd {
-  color: var(--soft);
-}
-.help .mini {
-  height: auto;
-  max-width: 18rem;
-  margin-bottom: 1rem;
 }
 .toast {
   position: fixed;

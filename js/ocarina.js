@@ -17,16 +17,6 @@
   };
   const LINE =
     'M16 104C24 60 84 24 170 22C260 22 350 62 388 106C384 130 330 170 214 184L206 250H134L126 180C60 168 18 142 16 104Z';
-  OC.keyMap = () =>
-    `<svg class="mini" viewBox="4 0 396 258" role="img" aria-label="Which key is which finger"><path d="${LINE}" class="mb"/>${Object.entries(
-      P12,
-    )
-      .map(
-        ([k, [x, y, r]]) =>
-          (k[1] === 'T' ? `<circle cx="${x}" cy="${y}" r="${r + 13}" class="mb"/>` : '') +
-          `<circle cx="${x}" cy="${y}" r="${Math.max(r, 13)}" class="o"/><text x="${x}" y="${y + 7}">${OC.keyOf[k]}</text>`,
-      )
-      .join('')}</svg>`;
   OC.drawing = (inst, hs) => {
     return (
       `<svg class="mini" viewBox="4 0 396 258" aria-hidden="true"><path d="${LINE}" class="mb"/>` +
@@ -116,8 +106,6 @@
   };
   OC.want = (ids) => call('want', ids || []);
   OC.tags = (t) => call('tags', t || []);
-  /* the keyboard letter for a hole, drawn on the hole itself */
-  OC.caps = (ids) => call('caps', OC.keysOn && OC.keysOn() ? ids || [] : []);
   OC.react = (k, ...a) => {
     if (OC.model) OC.model[k](...a);
   };
@@ -143,7 +131,7 @@
       draw();
       return;
     }
-    for (const k of ['use', 'pose', 'set', 'want', 'tags', 'caps']) if (q[k]) OC.model[k](...q[k]);
+    for (const k of ['use', 'pose', 'set', 'want', 'tags']) if (q[k]) OC.model[k](...q[k]);
   };
   setTimeout(() => {
     if (!OC.model) OC.modelReady();
@@ -166,7 +154,6 @@
     }
     show(d) {
       OC.want(this.left);
-      OC.caps(this.left);
       if (d)
         this.words = Object.fromEntries([
           ...d.lift.map((x) => [x, 'lift']),

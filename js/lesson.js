@@ -22,8 +22,7 @@
     OC.setSlot($('.slot', v));
     v.focus({ preventScroll: true });
     const q = (s) => $(s, v),
-      S = () => steps[k],
-      kb = () => OC.keysOn();
+      S = () => steps[k];
     const say = (t, bad) => {
       const e = q('.say');
       if (e) {
@@ -48,18 +47,17 @@
       const s = S();
       st = { n: 0, held: 0, set: {}, ok: false };
       q('.txt').innerHTML =
-        `${s.k === 'seq' ? `<div class="letters">${s.n.map((m) => `<i>${OC.name(m)}</i>`).join('')}</div>` : ''}<small>${esc(L.t)}, step ${k + 1} of ${steps.length}</small><h1>${esc(s.h)}</h1><p>${esc(s.p || '')}${s.k === 'find' && kb() ? ' Or press its letter.' : ''}</p>${s.k === 'long' ? '<div class="meter"><i></i></div>' : ''}<div class="say" role="status"></div>`;
+        `${s.k === 'seq' ? `<div class="letters">${s.n.map((m) => `<i>${OC.name(m)}</i>`).join('')}</div>` : ''}<small>${esc(L.t)}, step ${k + 1} of ${steps.length}</small><h1>${esc(s.h)}</h1><p>${esc(s.p || '')}</p>${s.k === 'long' ? '<div class="meter"><i></i></div>' : ''}<div class="say" role="status"></div>`;
       OC.pose(pose(), {
         hole: (x, sweep) => tapHole(x, sweep),
         body: () => touch(),
         ...(s.k === 'long' ? { press: () => input.padOn(s.m), release: () => input.padOff() } : {}),
       });
       if (s.k === 'say' || s.k === 'long') OC.setHoles(OC.holes(inst, s.m));
-      if (s.k === 'long' && !OC.ear.on) say(kb() ? 'Hold Space to blow' : 'Press and hold the ocarina');
+      if (s.k === 'long' && !OC.ear.on) say('Press and hold the ocarina');
       if (s.k === 'find') {
         OC.setHoles({});
         OC.want(s.holes);
-        OC.caps(s.holes);
         OC.tags(
           s.holes.map((h) => ({
             id: h,
@@ -70,7 +68,6 @@
       if (s.k === 'shape') {
         st.set = { ...OC.holes(inst, s.from) };
         OC.setHoles(st.set);
-        OC.caps(OC.INST[12].holes);
         say(`You’re on ${OC.fullName(s.from)}`);
       }
       if (s.k === 'seq') seq();
@@ -90,16 +87,13 @@
       if (OC.ear.on) {
         OC.want([]);
         OC.tags([]);
-        OC.caps([]);
         OC.setHoles(OC.holes(inst, m), d);
       } else hands.aim(same ? null : pv, m);
       say(
         pv == null
           ? OC.ear.on
             ? OC.shape(inst, m)
-            : kb()
-              ? 'Press Space to blow'
-              : 'Touch the ocarina to blow'
+            : 'Touch the ocarina to blow'
           : same
             ? 'Same again: “too”'
             : d.text,
@@ -120,7 +114,6 @@
       st.ok = true;
       OC.want([]);
       OC.tags([]);
-      OC.caps([]);
       say(t || 'That’s it');
       OC.chime([79, 84]);
       OC.haptics();
@@ -275,13 +268,6 @@
       OC.lessonView = null;
       if (OC.leave) OC.leave();
     }
-    let held = false;
-    const letgo = () => {
-      if (held) {
-        held = false;
-        input.padOff();
-      }
-    };
     const act = (a) => {
       const s = S();
       if (a === 'back' && k && !L.drill) {
@@ -314,41 +300,7 @@
       OC.audio();
       act(b.dataset.a);
     });
-    OC.view = {
-      title: L.drill ? 'Drill' : 'Lesson',
-      close,
-      letgo,
-      mic: () => show(),
-      help: [
-        ...OC.FINGERS,
-        [['Space'], 'Blow. Hold it for long notes'],
-        [['Enter'], 'Next step'],
-        [['Backspace'], 'Previous step'],
-        [['P'], 'Hear it'],
-      ],
-      key(e) {
-        const x = OC.holeKey(e),
-          s = S();
-        if (x) return (tapHole(x), 1);
-        if (e.code === 'Space') {
-          if (e.repeat) return 1;
-          OC.audio();
-          if (s.k === 'long') {
-            held = true;
-            input.padOn(s.m);
-          } else touch();
-          return 1;
-        }
-        if (e.repeat || e.shiftKey) return;
-        const a = { Enter: 'next', ArrowRight: 'next', Backspace: 'back', ArrowLeft: 'back', p: 'hear' }[
-          e.key
-        ];
-        if (a) return (OC.audio(), act(a), 1);
-      },
-      keyup(e) {
-        if (e.code === 'Space') letgo();
-      },
-    };
+    OC.view = { mic: () => show() };
     OC.lessonView = {
       v,
       close,

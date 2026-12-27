@@ -179,7 +179,7 @@
         p.classList.toggle('peek', k === at && shown);
         if (k >= at && !run) p.classList.remove('ok', 'no');
       });
-      R.air.classList.toggle('veil', mode === 'heart' || !S().names);
+      R.air.classList.toggle('veil', mode === 'heart');
       q('[data-a=peek]').hidden = !hide;
       const n = N[at];
       if (!n) return;
@@ -187,20 +187,16 @@
         nx = at + 1 < range[1] ? N[at + 1] : null,
         same = prev === n.m,
         df = prev != null ? OC.diff(inst, prev, n.m) : null;
-      OC.caps([]);
       if (hide) {
         OC.want([]);
         OC.tags([]);
-        OC.caps(OC.ear.on ? [] : OC.INST[12].holes);
         say(
           at ? '' : 'From memory',
           at
             ? ''
             : OC.ear.on
               ? 'Play the whole tune'
-              : OC.keysOn()
-                ? 'Set the fingers yourself. Space repeats a note.'
-                : 'Set the fingers yourself. Touch the ocarina to repeat a note.',
+              : 'Set the fingers yourself. Touch the ocarina to repeat a note.',
         );
       } else if (mode === 'heart') {
         OC.setHoles(OC.holes(inst, n.m));
@@ -220,9 +216,7 @@
           mode === 'flow'
             ? OC.ear.on
               ? 'Play along on your ocarina'
-              : OC.keysOn()
-                ? 'Press Space on every note'
-                : 'Touch the ocarina on every note'
+              : 'Touch the ocarina on every note'
             : nx && nx.m !== n.m
               ? `Then ${OC.name(nx.m)}: ${low(OC.diff(inst, n.m, nx.m).text)}`
               : '',
@@ -230,20 +224,8 @@
       } else {
         hands.aim(same ? null : prev, n.m);
         say(
-          prev == null
-            ? OC.keysOn()
-              ? 'Press Space to blow'
-              : 'Touch the ocarina to blow'
-            : same
-              ? 'Same again'
-              : df.text,
-          prev == null
-            ? OC.shape(inst, n.m)
-            : same
-              ? OC.keysOn()
-                ? 'Press Space'
-                : 'Touch the ocarina'
-              : '',
+          prev == null ? 'Touch the ocarina to blow' : same ? 'Same again' : df.text,
+          prev == null ? OC.shape(inst, n.m) : same ? 'Touch the ocarina' : '',
         );
       }
       marks();
@@ -392,7 +374,7 @@
       OC.haptics();
       advance();
     }
-    function finger(id, sweep, key) {
+    function finger(id, sweep) {
       if (over) return;
       if (run) return run.kind === 'flow' && !sweep ? touch() : null;
       if (at >= range[1]) return;
@@ -407,11 +389,7 @@
         else OC.pluck(64, OC.now(), 0.04);
         return;
       }
-      if (OC.ear.on || (!hands.left.length && !key)) return touch();
-      if (!hands.left.length) {
-        OC.react('bad');
-        return say(null, 'Fingers stay as they are. Press Space to blow.', 1);
-      }
+      if (OC.ear.on || !hands.left.length) return touch();
       if (!hands.tap(id) && !sweep) {
         OC.react('bad');
         if (!errs[at]) slips++;
@@ -519,7 +497,7 @@
         t0 = OC.now() + 0.12 + lead / bps,
         ev = [],
         T = (x) => t0 + (x - start) / bps;
-      const back = S().backing && !(OC.ear.on && !demo);
+      const back = demo || !OC.ear.on;
       if (back && arr.chords)
         arr.chords.forEach((c, k) => {
           const bar = arr.pickup + k * beatsBar,
@@ -570,18 +548,8 @@
       q('[data-a=peek]').hidden = true;
       OC.want([]);
       OC.tags([]);
-      OC.caps([]);
-      R.air.classList.toggle('veil', !S().names);
-      say(
-        demo ? '' : null,
-        demo
-          ? ''
-          : OC.ear.on
-            ? ''
-            : OC.keysOn()
-              ? 'Press Space on every note'
-              : 'Touch the ocarina on every note',
-      );
+      R.air.classList.remove('veil');
+      say(demo ? '' : null, demo ? '' : OC.ear.on ? '' : 'Touch the ocarina on every note');
       if (!demo) q('.how').textContent = '';
       dock();
       OC.awake(true);
@@ -849,30 +817,8 @@
       OC.react('spin');
       setTimeout(() => OC.react('pop'), 420);
       OC.chime(isNew || song.temp ? [79, 84, 88, 91] : [79, 84]);
-      const bs = $$('.a', acts),
-        move = (d) => bs[(bs.indexOf(document.activeElement) + d + bs.length) % bs.length].focus();
-      OC.view = {
-        title: 'Finished',
-        fingers: false,
-        close: () => {
-          shut();
-          close();
-        },
-        help: [
-          [['↑', '↓'], 'Move between the choices'],
-          [['Enter'], 'Choose'],
-          [['Space'], 'Play a chord'],
-          [['Backspace'], 'Play it again'],
-        ],
-        key(e) {
-          if (/^Arrow(Down|Right)$/.test(e.key)) return (move(1), 1);
-          if (/^Arrow(Up|Left)$/.test(e.key)) return (move(-1), 1);
-          if (e.key === 'Enter') return (bs[0].click(), 1);
-          if (e.code === 'Space') return (OC.react('pop'), OC.chordy(), 1);
-          if (e.key === 'Backspace') return (shut(), reset(), 1);
-        },
-      };
-      (matchMedia('(pointer: coarse)').matches ? over : bs[0]).focus({ preventScroll: true });
+      OC.view = null;
+      over.focus({ preventScroll: true });
     }
 
     function options() {
@@ -920,18 +866,6 @@
       if (OC.leave) OC.leave();
     }
     document.addEventListener('visibilitychange', vis);
-    /* Go to a note or phrase without playing up to it. */
-    function seek(k) {
-      if (over || mode === 'heart') return;
-      stop();
-      k = Math.max(range[0], Math.min(range[1] - 1, k));
-      at = k;
-      R.pills.forEach((x, j) => j >= k && x.classList.remove('ok', 'no'));
-      paint();
-      slide(posX(at), true);
-      OC.pose(stand(at));
-      dock();
-    }
     function phrase(k) {
       stop();
       if (mode === 'heart') return;
@@ -945,26 +879,7 @@
       dock();
     }
     const phNow = () => arr.phrases.indexOf(phraseAt(Math.min(at, N.length - 1)));
-    function pace(d) {
-      speed = Math.max(0.4, Math.min(1.2, Math.round((speed + d) * 20) / 20));
-      speeds[song.id] = speed;
-      OC.store.save();
-      OC.toast(Math.round(speed * 100) + '% speed', 900);
-      if (run && run.kind === 'flow') {
-        stop();
-        reset();
-      } else if (run) {
-        const k = run.keep;
-        stop();
-        at = k;
-        go('demo');
-        run.keep = k;
-      }
-    }
-    const press = (a) => q(`[data-a=${a}]`).click();
     const page = {
-      title: 'Song',
-      close,
       hush() {
         if (run) {
           stop();
@@ -975,64 +890,9 @@
         paint();
         dock();
       },
-      fresh() {
-        if (!run && !over) {
-          paint();
-          dock();
-        }
-      },
       place() {
         if (R && !over) {
           if (!run) slide(posX(at), false);
-        }
-      },
-      help: [
-        ...OC.FINGERS,
-        [['Space'], 'Blow, or play the next note'],
-        [['Enter'], 'Start or stop, in time'],
-        [['1', '2', '3'], 'Learn, in time, memory'],
-        [['P'], 'Hear it'],
-        [['R'], 'Loop this phrase'],
-        [['←', '→'], 'Back or on a note'],
-        [['↑', '↓'], 'Back or on a phrase'],
-        [['-', '='], 'Slower or faster'],
-        [['T'], 'Show this note, from memory'],
-        [['Backspace'], 'Start again'],
-        [['O'], 'Practice options'],
-      ],
-      key(e) {
-        const x = OC.holeKey(e);
-        if (x) return (finger(x, false, true), 1);
-        if (e.code === 'Space') {
-          if (!e.repeat) touch();
-          return 1;
-        }
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft')
-          return (seek(at + (e.key === 'ArrowRight' ? 1 : -1)), 1);
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          const p = phNow();
-          phrase(e.key === 'ArrowDown' ? p + 1 : at > arr.phrases[p][0] && !loop ? p : p - 1);
-          return 1;
-        }
-        if (e.shiftKey || (e.repeat && !/Minus|Equal/.test(e.code))) return;
-        const m = { Digit1: 'step', Digit2: 'flow', Digit3: 'heart' }[e.code];
-        if (m) return (setMode(m), 1);
-        if (e.key === 'Enter') {
-          if (mode === 'flow') press('main');
-          else touch();
-          return 1;
-        }
-        if (e.key === 'Backspace') {
-          stop();
-          reset();
-          return 1;
-        }
-        if (e.code === 'Minus' || e.code === 'Equal') return (pace(e.code === 'Minus' ? -0.05 : 0.05), 1);
-        const a = { KeyP: 'hear', KeyR: 'loop', KeyO: 'more', KeyT: 'peek' }[e.code];
-        if (a) {
-          if (a === 'peek' && q('[data-a=peek]').hidden) return 1;
-          if (a === 'loop' && q('[data-a=loop]').hidden) return 1;
-          return (press(a), 1);
         }
       },
     };
@@ -1103,7 +963,6 @@
       finger,
       touch,
       hands,
-      seek,
       phrase,
     };
     return OC.player;

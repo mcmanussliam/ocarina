@@ -29,9 +29,9 @@
     setTimeout(() => e.remove(), ms);
   };
   /* A dialog: the page behind goes inert, Escape closes it, and focus goes back where it was. */
-  OC.sheet = (html, bind, big) => {
+  OC.sheet = (html, bind) => {
     const e = OC.el(
-        `<div class="shade"><div class="sheet${big ? ' big' : ''}" role="dialog" aria-modal="true" tabindex="-1">${html}<button class="a" data-close>Close</button></div></div>`,
+        `<div class="shade"><div class="sheet" role="dialog" aria-modal="true" tabindex="-1">${html}<button class="a" data-close>Close</button></div></div>`,
       ),
       old = document.activeElement,
       back = OC.$$('#main,nav'),
@@ -90,9 +90,9 @@
       OC.sheet(
         `<h2>The microphone isn’t available</h2><p>${OC.ear.state === 'none' ? 'I couldn’t find a microphone on this device. Plug one in, or use your phone.' : 'This browser is blocking it. Open the site settings from the address bar, allow the microphone, then try again.'}</p>`,
       );
-    else if (OC.store.s.cal == null && !OC.earTold) {
+    else if (OC.store.s.cal == null && !OC.earTold && !$('.free')) {
       OC.earTold = 1;
-      OC.toast('Listening. To match the app to your ocarina, open Settings.', 3800);
+      OC.toast('Listening. If it mishears you, tap Match my ocarina on the Play page.', 3800);
     }
     return ok;
   };

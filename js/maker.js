@@ -106,9 +106,7 @@
       if (rec) return;
       say(
         !notes.length
-          ? OC.keysOn()
-            ? 'Type A to G to add notes. Arrows move and change them, Space plays it back.'
-            : 'Tap letters to add notes, or press Record and slide across the ocarina.'
+          ? 'Tap letters to add notes, or press Record and slide across the ocarina.'
           : sel >= 0
             ? 'Change this note’s length, or move or delete it'
             : `${ms.length} notes. Tap any note to change it.`,
@@ -385,75 +383,7 @@
       if (a === 'paste') paste();
       if (a === 'save') save();
     }
-    /* typing: the letter nearest the last note, so a tune stays where you're playing it */
-    const PC = { A: 9, B: 11, C: 0, D: 2, E: 4, F: 5, G: 7 };
-    OC.view = {
-      title: 'Tune editor',
-      fingers: false,
-      close,
-      place: () => !rec && !demo.length && draw(),
-      hush: () => stopDemo(),
-      help: [
-        [['A', '…', 'G'], 'Add a note'],
-        [['Shift', 'A'], 'Add its sharp'],
-        [['←', '→'], 'Choose a note'],
-        [['↑', '↓'], 'Move it up or down'],
-        [['1', '…', '6'], 'Length, ½ to 4 beats'],
-        [['.'], 'Rest'],
-        [['Backspace'], 'Delete'],
-        [['Space'], 'Hear it'],
-        [['R'], 'Record'],
-        [['V'], 'Paste or import'],
-        [['Ctrl', 'Z'], 'Undo'],
-        [['Enter'], 'Save'],
-      ],
-      combo(e) {
-        if (/^z$/i.test(e.key)) return (act('undo'), 1);
-        if (/^s$/i.test(e.key)) return (save(), 1);
-      },
-      key(e) {
-        const L = /^Key([A-G])$/.exec(e.code);
-        if (L && !e.repeat) {
-          const pc = (PC[L[1]] + (e.shiftKey ? 1 : 0)) % 12,
-            ls = notes.filter((n) => n.m != null),
-            ref = sel >= 0 && notes[sel].m != null ? notes[sel].m : ls.length ? ls[ls.length - 1].m : 79,
-            m = all.filter((x) => x % 12 === pc).sort((x, y) => Math.abs(x - ref) - Math.abs(y - ref))[0];
-          if (!rec) OC.blow(m, 0, 0.35, 0.24);
-          if (rec) onNote(m, 'key', performance.now() / 1000);
-          else add(m, len);
-          return 1;
-        }
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          if (!notes.length) return 1;
-          const d = e.key === 'ArrowRight' ? 1 : -1;
-          sel = sel < 0 ? (d < 0 ? notes.length - 1 : 0) : sel + d;
-          if (sel >= notes.length || sel < 0) sel = -1;
-          if (sel >= 0 && notes[sel].m != null) OC.blow(notes[sel].m, 0, 0.3, 0.2);
-          draw();
-          return 1;
-        }
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown')
-          return (act(e.key === 'ArrowUp' ? 'up' : 'down'), 1);
-        if (e.key === 'Backspace' || e.key === 'Delete') return (act('del'), 1);
-        if (e.repeat) return e.code === 'Space' ? 1 : 0;
-        const n = /^Digit([1-6])$/.exec(e.code);
-        if (n && !e.shiftKey) {
-          len = LENS[n[1] - 1][0];
-          if (sel >= 0) {
-            snap();
-            notes[sel].d = len;
-          }
-          draw();
-          return 1;
-        }
-        if (e.key === '.') return (act('rest'), 1);
-        if (e.code === 'Space') return (act('hear'), 1);
-        if (e.shiftKey) return;
-        if (e.code === 'KeyR') return (act('rec'), 1);
-        if (e.code === 'KeyV') return (act('paste'), 1);
-        if (e.key === 'Enter') return (save(), 1);
-      },
-    };
+    OC.view = { place: () => !rec && !demo.length && draw(), hush: () => stopDemo() };
     draw();
     OC.maker = { v, notes, take, onNote, startRec, endRec, save, close };
   };

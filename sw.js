@@ -16,7 +16,6 @@ const FILES = [
     'capture',
     'store',
     'ui',
-    'keys',
     'models',
     'lessons',
     'player',
