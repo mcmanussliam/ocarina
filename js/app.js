@@ -89,7 +89,7 @@ function home() {
   if (current) unfolded.add(current.name);
   const begun = everything.some(({ state }) => state);
   const el = element(`<div class="page"><div class="slot"></div>
-    <h1>Ocarina</h1><p>Learn the 12-hole, one tune at a time.</p>
+    <h1>Ocarina</h1><p>Learn the 12-hole ocarina.</p>
     <div class="row">${next ? `<a class="link go" href="#/${next}">${begun ? `Carry on with ${escape(step(next).title)}` : 'Start with how to hold it'}</a>` : ''}
     <a class="link" href="#/add">${saved.draft && !saved.draft.id ? 'Carry on with your tune' : 'Add a tune'}</a></div>
     <input type="search" placeholder="Find a song" aria-label="Find a song" autocomplete="off" />

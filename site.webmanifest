@@ -1,7 +1,7 @@
 {
   "name": "Ocarina",
   "short_name": "Ocarina",
-  "description": "Learn the 12-hole ocarina, one tune at a time.",
+  "description": "Learn the 12-hole ocarina.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
