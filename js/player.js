@@ -9,6 +9,7 @@ import { cover, covered, react, setSlot, show, want } from './ocarina.js';
 import { createRibbon } from './ribbon.js';
 import { nextStep, step } from './songs.js';
 import { recordMove, save, saved } from './store.js';
+import { swipe } from './swipe.js';
 import { $, $$, dialog, element, escape, toast } from './ui.js';
 
 const LEARN = 0,
@@ -20,14 +21,16 @@ export function player(song) {
     { notes, phrases } = tune,
     end = notes.length;
   let mode = LEARN;
-  let at = 0; // the current note
+  let at = 0, // the current note
+    entry = 0; // the note the player started from
   let range = [0, end],
     looping = false,
     rounds = 0;
   let results = [],
     slips = notes.map(() => 0); // how each note went, and how many tries it took
   let peeked = false,
-    peeks = 0;
+    peeks = 0,
+    swiping = false;
   let run = null; // set while something is keeping time
   let recent = [],
     wrongSince = 0,
@@ -38,15 +41,17 @@ export function player(song) {
   const link = (action, text, kind = 'link') =>
     `<button class="${kind}" data-do="${action}">${text}</button>`;
   const el = element(`<div class="page full song">
-    <header><h1>${escape(song.title)}</h1><small>${escape(song.by ?? '')}</small>${link('phrase', '', 'pick')}</header>
+    <header><h1>${escape(song.title)}</h1><small>${escape(song.by ?? '')}</small>${link('options', '', 'pick')}</header>
     <div class="lane"></div>
+    <input class="map" type="range" min="0" max="${end - 1}" aria-label="Place in the tune">
     <div class="words" aria-live="polite"><p class="lead"></p><p class="more"></p>${link('start', 'Start', 'link go')}${link('peek', 'Show this note')}</div>
     <div class="slot"></div>
     <div class="tools">
       <div class="row" role="group" aria-label="How to practise">${['Learn', 'In time', 'From memory'].map((name, i) => `<button class="pick" data-mode="${i}">${name}</button>`).join('')}</div>
-      <div class="row">${link('hear', '')}${link('loop', '')}<button class="link" data-listen></button>${link('options', 'Options')}</div>
+      <div class="row">${link('hear', '')}${link('loop', '')}<button class="link" data-listen></button></div>
     </div></div>`);
-  const button = (action) => $(`[data-do=${action}]`, el);
+  const button = (action) => $(`[data-do=${action}]`, el),
+    map = $('.map', el);
   let ribbon;
   const hands = new Hands(played);
   const input = new Input({
@@ -56,8 +61,9 @@ export function player(song) {
   });
 
   const phraseAt = (i) => phrases.findIndex(([a, b]) => i >= a && i < b);
-  const before = () => (at > range[0] ? notes[at - 1].note : null);
+  const before = () => (at > entry ? notes[at - 1].note : null);
   const hidden = () => mode === MEMORY && !peeked;
+  const waiting = () => !swiping && at < range[1];
 
   function say(lead, more = '', wrong = false) {
     if (lead !== null) $('.lead', el).textContent = lead;
@@ -74,18 +80,34 @@ export function player(song) {
 
   /* Bring the screen up to date with everything above. */
   function update() {
-    const phrase = phraseAt(Math.min(at, end - 1)),
-      whole = phrases.length < 2 || mode === MEMORY;
-    button('phrase').hidden = button('loop').hidden = whole;
-    button('phrase').textContent =
-      `${looping ? 'Looping phrase' : 'Phrase'} ${phrase + 1} of ${phrases.length}`;
-    button('loop').textContent = looping ? 'Stop looping' : 'Loop';
+    button('options').textContent = `${Math.round(speed * 100)}% speed`;
+    button('loop').hidden = phrases.length < 2 || mode === MEMORY;
+    button('loop').textContent = looping ? 'Stop looping' : 'Loop phrase';
     button('hear').textContent = run?.demo ? 'Stop' : 'Hear it';
     button('start').textContent = run ? 'Stop' : 'Start';
     button('start').hidden = mode !== IN_TIME || Boolean(run?.demo);
     button('peek').hidden = !hidden() || Boolean(run) || at >= end;
     $$('[data-mode]', el).forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.mode) === mode));
-    ribbon.paint(at, results, mode === MEMORY && !run, peeked);
+    ribbon.paint(at, results, mode === MEMORY && !run, peeked, range);
+    drawMap();
+  }
+  /* The whole tune as a line, with a gap between phrases. Notes turn white once they're played, unless
+     they took more than one try. */
+  function drawMap() {
+    const here = Math.min(at, end - 1),
+      stops = [];
+    notes.forEach((_, i) => {
+      const clean = results[i] && !slips[i],
+        looped = !looping || (i >= range[0] && i < range[1]);
+      const colour = clean ? 'var(--ink)' : looped ? 'var(--line)' : 'var(--fill)';
+      const [start, stop] = [i, i + 1].map((n) => `${(100 * n) / end}%`);
+      const gap = phrases.some(([, last]) => last === i + 1 && last < end) ? ' - 4px' : '';
+      stops.push(`${colour} ${start} calc(${stop}${gap})`);
+      if (gap) stops.push(`#0000 calc(${stop} - 4px) ${stop}`);
+    });
+    map.value = here;
+    map.ariaValueText = `Phrase ${phraseAt(here) + 1} of ${phrases.length}, ${fullName(notes[here].note)}`;
+    map.style.backgroundImage = `linear-gradient(90deg, ${stops.join()})`;
   }
   /* Say what to do for the current note. */
   function prompt() {
@@ -99,11 +121,11 @@ export function player(song) {
     want([]);
     hands.left = [];
     if (hidden()) {
-      if (at) say('');
+      if (at > entry) say('');
       else
         say(
           'From memory',
-          ear.on ? 'Play the whole tune' : 'Set the fingers yourself. Touch the ocarina to repeat a note.',
+          ear.on ? 'Play on from here' : 'Set the fingers yourself. Touch the ocarina to repeat a note.',
         );
     } else if (mode === MEMORY) {
       cover(fingering(note));
@@ -126,9 +148,12 @@ export function player(song) {
       else say(moves.text);
     }
   }
+  /* Begin again, from where the player last started. */
   function restart() {
+    stopSwiping();
+    swiping = false;
     stop();
-    [at] = range;
+    at = entry;
     results = [];
     slips.fill(0);
     rounds = peeks = 0;
@@ -156,7 +181,7 @@ export function player(song) {
     update();
     setTimeout(() => {
       if (!looping || at < range[1]) return;
-      [at] = range;
+      at = entry = range[0];
       results = [];
       prompt();
       say(null, rounds === 1 ? 'Once through. Again.' : `${rounds} times through`);
@@ -179,7 +204,7 @@ export function player(song) {
   }
 
   function heardNote(note) {
-    if (run || mode === IN_TIME || at >= range[1]) return;
+    if (run || mode === IN_TIME || !waiting()) return;
     recent = [...recent.slice(-3), note];
     if (note === notes[at].note) {
       react('sound');
@@ -206,6 +231,7 @@ export function player(song) {
       slips[i]++;
     }
     if (from < at) results.length = from;
+    entry = Math.min(entry, from);
     for (let i = from; i < from + count; i++) results[i] = true;
     at = from + count - 1;
     recent = [];
@@ -216,7 +242,7 @@ export function player(song) {
       { heard } = input;
     ribbon?.hear(pitch === null ? null : pitch - target);
     if (pitch === null) drifting = 0;
-    if (pitch === null || run || mode === IN_TIME || at >= range[1]) return;
+    if (pitch === null || run || mode === IN_TIME || !waiting()) return;
     /* a wrong note has to last a moment before it's worth mentioning */
     if (wrongSince && now() - wrongSince > 0.28 && heard !== null && heard !== target) {
       wrongSince = 0;
@@ -238,7 +264,7 @@ export function player(song) {
   }
   function touchHole(hole, swept) {
     audio();
-    if (at >= range[1] || (swept && (run || mode === IN_TIME))) return;
+    if (!waiting() || (swept && (run || mode === IN_TIME))) return;
     if (run || mode === IN_TIME || (!hidden() && (ear.on || !hands.left.length))) return touchBody();
     if (hidden()) {
       cover(covered.has(hole) ? [...covered].filter((other) => other !== hole) : [...covered, hole]);
@@ -251,7 +277,7 @@ export function player(song) {
   }
   function touchBody() {
     audio();
-    if (at >= range[1]) return;
+    if (!waiting()) return;
     if (run) return run.demo ? undefined : tapBeat();
     if (mode === IN_TIME) return start(false);
     if (hidden()) {
@@ -270,14 +296,17 @@ export function player(song) {
   function start(demo) {
     stop();
     audio();
-    const [from, to] = looping
-      ? range
-      : demo && mode === LEARN
-        ? phrases[phraseAt(Math.min(at, end - 1))]
-        : [0, end];
     const { beats, pickup } = tune,
       pulse = song.pulse ?? 1,
       perSecond = (song.bpm / 60) * speed;
+    let [from, to] = range;
+    if (demo && mode === LEARN) [from, to] = phrases[phraseAt(Math.min(at, end - 1))];
+    else if (!looping) {
+      /* from where the player swiped to, or the nearest note before it that's on the beat */
+      from = entry;
+      const offBeat = () => Math.abs(((notes[from].time - pickup) / pulse) % 1) > 0.01;
+      while (from && offBeat()) from--;
+    }
     const first = notes[from].time,
       last = notes[to - 1].time + notes[to - 1].length;
     /* count in whole bars from a barline, even when the tune starts before one */
@@ -309,7 +338,7 @@ export function player(song) {
       playing: [],
       held: notes.map(() => 0),
       joined: false,
-      back: at,
+      before: { at, results },
       frame: 0,
       clock: now(),
     };
@@ -422,10 +451,81 @@ export function player(song) {
   }
   /* Stop, and go back to where the player was. */
   function cancel() {
-    const back = run.demo ? run.back : range[0];
+    const { demo, before } = run;
     stop();
-    at = back;
-    results = notes.slice(0, at).map(() => true);
+    ({ at, results } = demo ? before : { at: entry, results: [] });
+    prompt();
+  }
+
+  /* ---- swiping through the tune, to practise any part of it ---- */
+
+  let grabbed = 0; // the beat it was at
+  function grab() {
+    swiping = true;
+    if (run) {
+      ({ results } = run.before);
+      stop();
+    }
+    hands.left = [];
+    want([]);
+    grabbed = notes[Math.min(at, end - 1)].time;
+  }
+  /* Show a note on the way past. */
+  function pass(note) {
+    if (note === at) return;
+    at = note;
+    if (mode !== MEMORY) cover(fingering(notes[at].note));
+    say(mode === MEMORY ? '' : shape(notes[at].note));
+    update();
+  }
+  const stopSwiping = swipe(el, 'header, .lane, .words', {
+    grab,
+    move(pixels) {
+      const beat = Math.max(notes[0].time, Math.min(notes[end - 1].time, ribbon.drag(grabbed, pixels)));
+      const away = notes.map(({ time }) => Math.abs(time - beat));
+      pass(away.indexOf(Math.min(...away)));
+      ribbon.move(beat, notes[at].note, false);
+    },
+    drop: () => goTo(at),
+    tap(x) {
+      const note = ribbon.noteAt(x);
+      if (note !== null && note !== at && !run) goTo(note);
+    },
+  });
+  /* Dragging along the map jumps anywhere. Not every browser lets you grab a slider away from its handle,
+     so this does it. */
+  map.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    map.focus({ focusVisible: false });
+    map.setPointerCapture(e.pointerId);
+    stopSwiping();
+    grab();
+    slide(e);
+  });
+  map.addEventListener('pointermove', (e) => map.hasPointerCapture(e.pointerId) && slide(e));
+  map.addEventListener('lostpointercapture', () => swiping && goTo(at));
+  map.addEventListener('input', () => {
+    const note = Number(map.value);
+    grab();
+    goTo(note);
+  });
+  function slide({ clientX }) {
+    const { left, width } = map.getBoundingClientRect();
+    pass(Math.max(0, Math.min(end - 1, Math.floor(((clientX - left) / width) * end))));
+    follow();
+  }
+  /* Carry on from a note. A loop moves to the phrase it's in. */
+  function goTo(note) {
+    swiping = peeked = false;
+    recent = [];
+    stuck = wrongSince = 0;
+    at = entry = note;
+    if (looping) range = phrases[phraseAt(at)];
+    if (mode === MEMORY) {
+      results = results.slice(0, at);
+      cover([]);
+    }
+    pose();
     prompt();
   }
 
@@ -433,7 +533,15 @@ export function player(song) {
 
   /* How it went: a line to show, and the level reached if any. */
   function learned() {
-    const total = slips.filter(Boolean).length;
+    const total = slips.filter(Boolean).length,
+      part = notes.some((_, i) => results[i] === undefined);
+    if (part)
+      return {
+        part,
+        line: total
+          ? `That part’s done, with ${total} ${total === 1 ? 'slip' : 'slips'}.`
+          : 'That part’s done, with no slips.',
+      };
     if (mode === LEARN)
       return {
         reached: LEARN,
@@ -451,7 +559,9 @@ export function player(song) {
     };
   }
   function timed() {
-    const { from, to, joined } = run;
+    const { from, to, joined } = run,
+      part = to - from < end;
+    if (!joined && part) return { part, line: 'I couldn’t hear you that time.' };
     if (!joined) return { unheard: true, line: 'I couldn’t hear you, so you decide. How was that?' };
     let good = 0;
     for (let i = from; i < to; i++) {
@@ -460,8 +570,8 @@ export function player(song) {
       if (i > from) recordMove(notes[i - 1].note, notes[i].note, Boolean(results[i]));
     }
     const percent = Math.round((100 * good) / (to - from));
-    if (percent < 80) return { line: `${percent}% of the notes landed in time.` };
-    if (to - from < end) return { line: `${percent}% on that phrase. Now try the whole tune.` };
+    if (percent < 80) return { part, line: `${percent}% of the notes landed in time.` };
+    if (part) return { part, line: `${percent}% of that part, in time.` };
     if (speed < 0.95)
       return { line: `${percent}% at ${Math.round(speed * 100)}% speed. Try it a notch faster.` };
     return { reached: IN_TIME, line: `${percent}% of the notes, in time.` };
@@ -473,18 +583,20 @@ export function player(song) {
     if (level === MEMORY) progress[LEARN] = true;
   }
 
-  function finish({ reached, unheard, line }) {
+  function finish({ reached, unheard, part, line }) {
     reach(reached);
     save();
     if (looping && mode === IN_TIME) {
+      [entry] = range;
       restart();
       return say(null, unheard ? '' : line);
     }
     const again =
-      (nextMode = mode) =>
+      (nextMode = mode, from = part ? entry : 0) =>
       () => {
         over.replaceWith(el);
         mode = nextMode;
+        entry = from;
         open();
       };
     const leave =
@@ -515,13 +627,14 @@ export function player(song) {
           () => {
             range = phrases[worst];
             looping = true;
-            again(LEARN)();
+            again(LEARN, range[0])();
           },
         ]);
       else if (reached === LEARN) choices.push(['Play it in time', again(IN_TIME)]);
       else if (reached === IN_TIME) choices.push(['Play it from memory', again(MEMORY)]);
       else if (reached === MEMORY && next) choices.push([`Next: ${step(next).title}`, leave(next)]);
-      choices.push(['Play it again', again()], ['Done', leave()]);
+      if (part) choices.push(['Play the whole tune', again(mode, 0)]);
+      choices.push([part ? 'Play that part again' : 'Play it again', again()], ['Done', leave()]);
     }
     const over = element(
       `<div class="page full end"><div class="slot"></div><div><h1>${escape(song.title)}</h1><p role="status">${line}</p><div class="row"></div></div></div>`,
@@ -557,6 +670,7 @@ export function player(song) {
       $('b', box).textContent = `${target.value}%`;
       saved.speeds[song.id] = speed;
       save();
+      update();
     };
     if (song.mine)
       $('[data-delete]', box).onclick = () => {
@@ -575,18 +689,11 @@ export function player(song) {
       peeked = true;
       prompt();
     },
-    phrase() {
-      range = phrases[(phraseAt(Math.min(at, end - 1)) + 1) % phrases.length];
-      const [first] = range;
-      if (!looping) range = [0, end];
-      restart();
-      if (looping) return;
-      at = first;
-      prompt();
-    },
     loop() {
       looping = !looping;
-      range = looping ? phrases[phraseAt(Math.min(at, end - 1))] : [0, end];
+      range = phrases[phraseAt(Math.min(at, end - 1))];
+      [entry] = range;
+      if (!looping) range = [0, end];
       restart();
     },
   };
@@ -596,7 +703,7 @@ export function player(song) {
     audio();
     if (chosen) {
       mode = Number(chosen);
-      if (mode === MEMORY) [range, looping] = [[0, end], false];
+      if (mode === MEMORY) [range, looping, entry] = [[0, end], false, 0];
       return restart();
     }
     if (action === 'options' && run) cancel();
@@ -617,6 +724,7 @@ export function player(song) {
       else if (el.isConnected) prompt();
     },
     close() {
+      stopSwiping();
       stop();
       input.close();
     },

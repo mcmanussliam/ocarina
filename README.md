@@ -16,19 +16,19 @@ Then open <http://localhost:8000>. The microphone needs `localhost` or HTTPS.
 
 `js/app.js` picks a page from the address and shows it. Every page is a function that gives back its element and how to open and close it.
 
-| File                                   | What it does                                                    |
-| -------------------------------------- | --------------------------------------------------------------- |
-| `app.js`                               | The front page, the Play page and addresses                     |
-| `player.js`, `ribbon.js`, `backing.js` | Playing a song, the notes drifting past and the accompaniment   |
-| `lesson.js`, `lessons.js`              | The page that runs a lesson, and the lessons                    |
-| `maker.js`, `import.js`                | The tune editor, and reading letters, MIDI files and recordings |
-| `songs.js`, `notation.js`              | The songs and the course, and how tunes are written down        |
-| `fingering.js`, `hands.js`             | Every fingering, in holes and in words, and moving fingers      |
-| `ocarina.js`, `gl.js`, `shape.js`      | The 3D ocarina, a small WebGL renderer and the ocarina's shape  |
-| `audio.js`                             | Sound                                                           |
-| `ear.js`, `pitch.js`, `capture.js`     | The microphone, and turning sound into notes                    |
-| `tuner.js`, `tuning.js`                | Tuning to the player's own ocarina, note by note                |
-| `store.js`, `ui.js`                    | Progress, saved in the browser, and page helpers                |
+| File                                               | What it does                                                    |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| `app.js`                                           | The front page, the Play page and addresses                     |
+| `player.js`, `ribbon.js`, `swipe.js`, `backing.js` | Playing a song, the notes drifting past and the accompaniment   |
+| `lesson.js`, `lessons.js`                          | The page that runs a lesson, and the lessons                    |
+| `maker.js`, `import.js`                            | The tune editor, and reading letters, MIDI files and recordings |
+| `songs.js`, `notation.js`                          | The songs and the course, and how tunes are written down        |
+| `fingering.js`, `hands.js`                         | Every fingering, in holes and in words, and moving fingers      |
+| `ocarina.js`, `gl.js`, `shape.js`                  | The 3D ocarina, a small WebGL renderer and the ocarina's shape  |
+| `audio.js`                                         | Sound                                                           |
+| `ear.js`, `pitch.js`, `capture.js`                 | The microphone, and turning sound into notes                    |
+| `tuner.js`, `tuning.js`                            | Tuning to the player's own ocarina, note by note                |
+| `store.js`, `ui.js`                                | Progress, saved in the browser, and page helpers                |
 
 `sw.js` keeps a copy of the site so that it opens at once and works offline. If you add a file, add it there and to the preload list in `index.html`.
 
