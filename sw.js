@@ -1,5 +1,5 @@
-/* Opens the site from a saved copy, so it's instant and works offline. After each visit it fetches the
-   latest version, ready for next time. Add any new file to this list. */
+/* Opens the site from a saved copy, so it's instant and works offline. It then fetches the latest
+   version and, if that's new, the page reloads. Add any new file to this list. */
 const FILES = [
   './',
   'css/site.css',
@@ -33,11 +33,20 @@ const FILES = [
   'js/ui.js',
 ];
 
-/* addAll saves everything or nothing, so versions never mix. */
-const update = async () =>
-  (await caches.open('ocarina')).addAll(FILES.map((file) => new Request(file, { cache: 'no-cache' })));
+/* addAll saves everything or nothing, so versions never mix. If this version is new, open pages hear. */
+async function update() {
+  const cache = await caches.open('ocarina'),
+    version = async () => (await cache.match('js/app.js'))?.headers.get('last-modified');
+  const before = await version();
+  await cache.addAll(FILES.map((file) => new Request(file, { cache: 'no-cache' })));
+  if (before && before !== (await version()))
+    for (const page of await self.clients.matchAll()) page.postMessage('updated');
+}
 
-self.addEventListener('install', (event) => event.waitUntil(update()));
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(update());
+});
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate') event.waitUntil(update().catch(() => {}));

@@ -376,7 +376,8 @@ function label() {
 
 /* ---- what pages ask it to do ---- */
 
-/* Pose it inside a slot. Handlers: hole(id, swept), body(), press(0 to 1, sliding) and release(). */
+/* Pose it inside a slot. Handlers: hole(id, swept), body(), press(0 to 1, sliding) and release().
+   With drag(event, onBody), drags that don't start on a hole go there, and don't turn it. */
 export function show(next, handlers) {
   pose = next;
   if (handlers) {
@@ -490,8 +491,10 @@ function along({ x, y }) {
 
 canvas.addEventListener('pointerdown', (e) => {
   const at = point(e),
-    hole = holeAt(at);
-  const p = { at, start: at, hole, turning: !hole && !onBody(at), swept: new Set() };
+    hole = holeAt(at),
+    onOcarina = hole || onBody(at);
+  if (touch.drag && !hole && (touch.drag(e, onOcarina) || !onOcarina)) return;
+  const p = { at, start: at, hole, turning: !onOcarina, swept: new Set() };
   pointers.set(e.pointerId, p);
   canvas.setPointerCapture(e.pointerId);
   if (p.turning) {

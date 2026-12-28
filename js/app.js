@@ -315,6 +315,11 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('hashchange', go);
 go();
 
-/* Keep a copy of the site, so it opens at once and works offline. */
-if (location.protocol === 'https:' || location.hostname === 'localhost')
-  navigator.serviceWorker?.register('sw.js').catch(() => {});
+/* Keep a copy of the site, so it opens at once and works offline. If a newer version arrives before the
+   player has touched anything, show it. If not, it's there next time. */
+if (navigator.serviceWorker) {
+  let touched = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  addEventListener('pointerdown', () => (touched = true), { capture: true, once: true });
+  navigator.serviceWorker.addEventListener('message', () => touched || location.reload());
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

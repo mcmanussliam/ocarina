@@ -3,7 +3,8 @@
    move(pixels) how far it has gone since then, to the right
    drop()       it has settled
    tap(x)       a tap, not a swipe
-   Gives back a function that stops it where it is. */
+   Gives back stop(), which leaves it where it is, and start(event, tap, slack), which takes over a press
+   from somewhere else. It can move `slack` pixels and still be a tap. */
 export function swipe(el, zones, { grab, move, drop, tap }) {
   let pointer = null, // the finger or mouse button that's down
     moving = false,
@@ -38,17 +39,20 @@ export function swipe(el, zones, { grab, move, drop, tap }) {
     });
   }
 
-  el.addEventListener('pointerdown', (e) => {
-    const zone = e.target.closest(zones);
-    if (!zone || pointer || e.button || e.target.closest('button')) return;
+  function start(e, tapped = tap, slack = 8) {
+    if (pointer || e.button) return false;
     halt();
-    zone.setPointerCapture(e.pointerId);
-    pointer = { id: e.pointerId, start: e.clientX, x: e.clientX, time: e.timeStamp };
+    el.setPointerCapture(e.pointerId);
+    pointer = { id: e.pointerId, start: e.clientX, x: e.clientX, time: e.timeStamp, tapped, slack };
     speed = 0;
+    return true;
+  }
+  el.addEventListener('pointerdown', (e) => {
+    if (e.target.closest(zones) && !e.target.closest('button')) start(e);
   });
   el.addEventListener('pointermove', (e) => {
     if (e.pointerId !== pointer?.id) return;
-    if (!moving && Math.abs(e.clientX - pointer.start) < 8) return;
+    if (!moving && Math.abs(e.clientX - pointer.start) < pointer.slack) return;
     begin();
     const step = e.clientX - pointer.x,
       passed = Math.max(1, e.timeStamp - pointer.time);
@@ -61,9 +65,10 @@ export function swipe(el, zones, { grab, move, drop, tap }) {
     if (e.pointerId !== pointer?.id) return;
     /* a finger that stops before it lifts isn't a flick */
     if (e.timeStamp - pointer.time > 90) speed = 0;
+    const { tapped } = pointer;
     pointer = null;
     if (moving) coast(performance.now());
-    else if (e.type === 'pointerup') tap(e.clientX);
+    else if (e.type === 'pointerup') tapped(e.clientX);
   };
   el.addEventListener('pointerup', lift);
   el.addEventListener('pointercancel', lift);
@@ -81,9 +86,12 @@ export function swipe(el, zones, { grab, move, drop, tap }) {
     { passive: false },
   );
 
-  return () => {
-    halt();
-    pointer = null;
-    moving = false;
+  return {
+    start,
+    stop() {
+      halt();
+      pointer = null;
+      moving = false;
+    },
   };
 }

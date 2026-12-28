@@ -351,7 +351,7 @@ footer {
   touch-action: none;
 }
 
-/* A song. Dragging above the ocarina moves through the tune, and below that it turns the ocarina. */
+/* A song. Dragging moves through the tune. */
 .song {
   grid-template-rows: auto minmax(84px, 21%) auto auto minmax(0, 1fr) auto;
 }

@@ -73,7 +73,7 @@ export function player(song) {
   const pose = () =>
     show(
       { tilt: 62 + 4 * Math.sin(at * 1.3), turn: 0.13 * Math.sin(at * 1.7), width: 0.96, y: 0.48 },
-      { hole: touchHole, body: touchBody },
+      { hole: touchHole, body: touchBody, drag },
     );
   const follow = () =>
     ribbon.move(notes[Math.min(at, end - 1)].time, notes[Math.min(at, end - 1)].note, true);
@@ -150,7 +150,7 @@ export function player(song) {
   }
   /* Begin again, from where the player last started. */
   function restart() {
-    stopSwiping();
+    dragging.stop();
     swiping = false;
     stop();
     at = entry;
@@ -478,7 +478,7 @@ export function player(song) {
     say(mode === MEMORY ? '' : shape(notes[at].note));
     update();
   }
-  const stopSwiping = swipe(el, 'header, .lane, .words', {
+  const dragging = swipe(el, 'header, .lane, .words', {
     grab,
     move(pixels) {
       const beat = Math.max(notes[0].time, Math.min(notes[end - 1].time, ribbon.drag(grabbed, pixels)));
@@ -498,7 +498,7 @@ export function player(song) {
     e.preventDefault();
     map.focus({ focusVisible: false });
     map.setPointerCapture(e.pointerId);
-    stopSwiping();
+    dragging.stop();
     grab();
     slide(e);
   });
@@ -513,6 +513,11 @@ export function player(song) {
     const { left, width } = map.getBoundingClientRect();
     pass(Math.max(0, Math.min(end - 1, Math.floor(((clientX - left) / width) * end))));
     follow();
+  }
+  /* So does dragging from anywhere on the ocarina but a hole. While playing in time, taps can be hurried,
+     so it takes a longer drag. */
+  function drag(e, onBody) {
+    return dragging.start(e, onBody ? touchBody : () => {}, run ? 40 : 8);
   }
   /* Carry on from a note. A loop moves to the phrase it's in. */
   function goTo(note) {
@@ -724,7 +729,7 @@ export function player(song) {
       else if (el.isConnected) prompt();
     },
     close() {
-      stopSwiping();
+      dragging.stop();
       stop();
       input.close();
     },
