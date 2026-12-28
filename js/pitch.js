@@ -1,147 +1,135 @@
 /* From sound to notes. */
 
-/* The pitch of about 40 ms of sound, by McLeod's normalised square difference. `note` is a MIDI number
-   with a fraction, or null if there is no clear pitch. `loudness` is the root mean square of just the last
-   10 ms, so the short gaps between tongued notes stand out. */
+/* An ocarina is nearly a pure tone, so look for one frequency that stands out from the rest. Gives back
+   its pitch as a MIDI number with a fraction, or null, and how loud that tone was in the last 10 ms, so
+   that the short gaps between tongued notes stand out. */
 export function detect(sound, sampleRate) {
   const size = sound.length,
-    half = size / 2,
-    silent = { note: null };
-  let energy = 0,
-    first = 0,
-    latest = 0;
-  for (let i = 0; i < size; i++) {
-    energy += sound[i] ** 2;
-    if (i < half) first += sound[i] ** 2;
-    if (i >= size * 0.75) latest += sound[i] ** 2;
-  }
-  const loudness = Math.sqrt(latest / (size / 4));
-  silent.loudness = loudness;
-  if (energy / size < 0.006 ** 2) return silent;
-
-  /* how alike the sound is to itself, a little later: near 1 after each whole cycle */
-  const longest = Math.min(half - 2, Math.ceil(sampleRate / 200)),
-    shortest = Math.max(4, Math.floor(sampleRate / 3200));
-  const alike = new Float32Array(longest + 2);
-  let later = first;
-  for (let lag = 0; lag < alike.length; lag++) {
-    let sum = 0;
-    for (let i = 0; i < half; i++) sum += sound[i] * sound[i + lag];
-    alike[lag] = (2 * sum) / (first + later || 1);
-    later += sound[lag + half] ** 2 - sound[lag] ** 2;
-  }
-
-  /* one cycle is the first peak that is nearly as high as the highest */
-  const peaks = [];
-  let lag = 1;
-  while (lag < longest && alike[lag] > 0) lag++;
-  for (; lag < longest; lag++)
-    if (lag >= shortest && alike[lag] > 0 && alike[lag] >= alike[lag - 1] && alike[lag] > alike[lag + 1])
-      peaks.push(lag);
-  const highest = Math.max(...peaks.map((p) => alike[p])),
-    peak = peaks.find((p) => alike[p] >= highest * 0.9);
-  if (!peak || alike[peak] < 0.86) return silent;
-  const between = (p) => {
-    const [a, b, c] = [alike[p - 1], alike[p], alike[p + 1]];
-    return p + (a - c) / (2 * (a - 2 * b + c) || 1);
-  };
-  /* measuring over several cycles divides the error between them */
-  let cycle = between(peak);
-  for (let n = 2; n <= 6 && (n + 0.5) * cycle < longest; n++) {
-    let p = Math.round(cycle * n);
-    if (alike[p + 1] > alike[p]) p++;
-    else if (alike[p - 1] > alike[p]) p--;
-    if (alike[p] < alike[peak] * 0.75) break;
-    cycle = between(p) / n;
-  }
-
-  /* An ocarina is nearly a pure tone. If little of the energy is at this pitch, it's two notes blurring
-     in the room, a voice or noise. */
-  let real = 0,
-    imaginary = 0,
+    power = spectrum(sound),
+    hertz = sampleRate / size;
+  const first = Math.ceil(210 / hertz),
+    last = Math.min(size / 2 - 2, Math.floor(3400 / hertz));
+  let peak = first,
     total = 0;
-  for (let i = 0; i < size; i++) {
-    const x = sound[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (size - 1))),
-      angle = (2 * Math.PI * i) / cycle;
-    real += x * Math.cos(angle);
-    imaginary += x * Math.sin(angle);
-    total += x * x;
+  for (let i = first; i <= last; i++) {
+    total += power[i];
+    if (power[i] > power[peak]) peak = i;
   }
-  if (real ** 2 + imaginary ** 2 < (0.55 * total * size) / 3) return silent;
-  return { note: 69 + 12 * Math.log2(sampleRate / cycle / 440), loudness };
+  const around = power.slice(peak - 2, peak + 3).reduce((sum, x) => sum + x, 0),
+    usual = power.slice(first, last + 1).sort()[(last - first) >> 1];
+  if (!(around > 0.35 * total) || power[peak] < 60 * usual) return { pitch: null, loudness: 0 };
+
+  const [a, b, c] = [-1, 0, 1].map((i) => Math.log(power[peak + i] + 1e-30));
+  const frequency = (peak + (a - c) / (2 * (a - 2 * b + c) || 1)) * hertz;
+  const loudness = strength(sound.subarray(size * 0.75), frequency / sampleRate);
+  return { pitch: 69 + 12 * Math.log2(frequency / 440), loudness };
 }
 
-/* Turns a stream of pitches into notes that start and stop. The same note twice needs a fresh tongue:
-   a quick dip in loudness, or a break in the tone. */
-export class NoteTracker {
+/* How strong one frequency is, as an amplitude. */
+function strength(sound, cycles) {
+  let real = 0,
+    imaginary = 0;
+  sound.forEach((x, i) => {
+    const angle = 2 * Math.PI * cycles * i,
+      shaped = x * (1 - Math.cos((2 * Math.PI * (i + 0.5)) / sound.length));
+    real += shaped * Math.cos(angle);
+    imaginary += shaped * Math.sin(angle);
+  });
+  return (2 * Math.hypot(real, imaginary)) / sound.length;
+}
+
+/* The power at each frequency: a fast Fourier transform, for a power of two samples. */
+function spectrum(sound) {
+  const size = sound.length,
+    real = new Float32Array(size),
+    imaginary = new Float32Array(size);
+  for (let i = 0, j = 0; i < size; i++) {
+    real[j] = sound[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
+    let bit = size >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j |= bit;
+  }
+  for (let span = 1; span < size; span *= 2)
+    for (let k = 0; k < span; k++) {
+      const cos = Math.cos((Math.PI * k) / span),
+        sin = -Math.sin((Math.PI * k) / span);
+      for (let i = k; i < size; i += 2 * span) {
+        const j = i + span,
+          x = real[j] * cos - imaginary[j] * sin,
+          y = real[j] * sin + imaginary[j] * cos;
+        real[j] = real[i] - x;
+        imaginary[j] = imaginary[i] - y;
+        real[i] += x;
+        imaginary[i] += y;
+      }
+    }
+  return real.subarray(0, size / 2).map((x, i) => x * x + imaginary[i] ** 2);
+}
+
+export const middle = (numbers) => numbers.toSorted((a, b) => a - b)[numbers.length >> 1];
+
+/* Splits a stream of pitches into tones: steady stretches between one tongue or finger change and the
+   next. It knows nothing of notes, and a tone may bend as the breath changes. */
+export class ToneSplitter {
   constructor(start, stop) {
     Object.assign(this, { start, stop });
     this.reset();
   }
   reset() {
-    this.note = null;
-    this.candidate = null;
-    this.seen = 0;
-    this.peak = 0;
-    this.quietSince = null;
-    this.dipSince = null;
+    this.tone = null; // { pitch, pitches, began, ended }
+    this.recent = [];
     this.time = 0;
-    this.pitch = 0;
+    this.loudest = 0; // over the last minute or so
+    this.peak = 0; // over the last moment
+    this.floor = Infinity; // the quietest since then
+    this.quietSince = null;
   }
   end(time) {
-    if (this.note !== null) this.stop(this.note, time);
-    this.note = null;
+    if (!this.tone) return;
+    this.tone.ended = time;
+    const { tone } = this;
+    this.tone = null;
+    this.stop(tone);
   }
-  /* `wanted` is the note the player is going for, if known. It gets the benefit of the doubt. */
-  push({ note, loudness }, time, wanted) {
-    if (note === null) {
-      /* loud but unclear is a blur between notes, not silence */
-      const blur = loudness > Math.max(0.008, this.peak * 0.45) && time - this.time < 0.22;
-      if (!blur) this.quietSince ??= time;
-      if (blur || time - this.quietSince >= 0.018) this.candidate = null;
-      if (!blur && time - this.quietSince >= 0.028) {
-        this.end(time);
-        this.peak = 0;
-      }
+  begin(pitch, time) {
+    this.end(time);
+    this.tone = { pitch, pitches: [], began: time };
+    this.floor = Infinity;
+    this.start(this.tone);
+  }
+  push({ pitch, loudness }, time) {
+    const passed = Math.max(0.001, Math.min(0.1, time - this.time));
+    this.time = time;
+    this.loudest = Math.max(this.loudest * Math.exp(-passed / 40), loudness);
+    this.peak = Math.max(this.peak * Math.exp(-passed / 0.5), loudness);
+    if (pitch === null || loudness < Math.max(0.0005, this.loudest * 0.03, this.peak * 0.22)) {
+      this.floor = Math.min(this.floor, loudness);
+      this.recent = [];
+      this.quietSince ??= time;
+      if (time - this.quietSince > 0.02) this.end(this.quietSince);
       return;
     }
-    const gap = Math.max(0.001, Math.min(0.1, time - this.time));
-    this.time = time;
     this.quietSince = null;
-    this.peak = Math.max(this.peak * Math.exp(-gap / 0.35), loudness);
-    /* a tongued repeat is a quick, deep notch in loudness; slow swells and room echo are not */
-    if (this.dipSince === null && loudness < this.peak * 0.4) {
-      this.dipSince = time;
-      this.floor = loudness;
-    } else if (this.dipSince !== null) {
+    /* a tongue is a quick, deep notch in the loudness */
+    if (loudness < this.peak * 0.6) {
       this.floor = Math.min(this.floor, loudness);
-      if (time - this.dipSince > 0.22) {
-        this.dipSince = null;
-        this.peak = loudness;
-      } else if (loudness > this.floor * 1.9 && loudness > this.peak * 0.5) {
-        this.dipSince = null;
-        this.candidate = null;
-        this.end(time);
+      this.dipSince ??= time;
+      if (time - this.dipSince > 0.2) this.peak = loudness;
+    } else if (this.dipSince !== undefined) {
+      if (this.tone && loudness > this.floor * 1.6) {
+        this.end(this.dipSince);
+        this.recent = [];
       }
+      this.dipSince = undefined;
+      this.floor = Infinity;
     }
-    /* stay on a note until the pitch has clearly left it, so it can't flicker between two */
-    const near = (other, reach) => other !== null && Math.abs(note - other) < reach;
-    const nearest = near(this.note, 0.62) ? this.note : near(wanted ?? null, 0.6) ? wanted : Math.round(note);
-    const sliding = Math.abs(note - this.pitch) > 0.3;
-    this.pitch = note;
-    if (nearest !== this.note && nearest !== wanted && !near(nearest, 0.46)) return;
-    /* a note counts once it has settled: a pitch on the move is a scoop, or fingers changing */
-    if (nearest !== this.candidate || (sliding && nearest !== this.note)) {
-      this.candidate = nearest;
-      this.seen = 0;
-      this.since = time;
-    }
-    const settled = this.note === null || nearest === wanted ? 0.034 : 0.045;
-    if (++this.seen >= 3 && time - this.since >= settled && nearest !== this.note) {
-      this.end(this.since);
-      this.note = nearest;
-      this.peak = loudness;
-      this.start(nearest, this.since);
-    }
+
+    this.recent = [...this.recent.slice(-3), pitch];
+    const steady = this.recent.length === 4 && Math.max(...this.recent) - Math.min(...this.recent) < 0.35;
+    if (steady && (!this.tone || Math.abs(middle(this.recent) - this.tone.pitch) > 0.55))
+      this.begin(middle(this.recent), time - 0.035);
+    if (!this.tone) return;
+    if (steady) this.tone.pitch += 0.1 * (pitch - this.tone.pitch);
+    this.tone.pitches.push(pitch);
   }
 }

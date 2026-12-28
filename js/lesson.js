@@ -1,7 +1,17 @@
 /* A lesson, one step at a time. */
 import { audio, blow, chime, now, pluck } from './audio.js';
 import { Input, ear } from './ear.js';
-import { capital, change, fingering, fingers, fullName, noteFor, noteName, shape } from './fingering.js';
+import {
+  capital,
+  change,
+  correct,
+  fingering,
+  fingers,
+  fullName,
+  noteFor,
+  noteName,
+  shape,
+} from './fingering.js';
 import { Hands } from './hands.js';
 import { cover, covered, react, show, want } from './ocarina.js';
 import { recordMove, save, saved } from './store.js';
@@ -116,7 +126,7 @@ export function lesson({ title, steps }, id) {
     const now = index;
     if (step.type === 'make') setTimeout(() => el.isConnected && index === now && next(), 750);
   }
-  const wrong = (heard, wanted) => say(`That’s ${fullName(heard)}. ${change(heard, wanted).text}`, true);
+  const wrong = (heard, wanted) => say(correct(heard, wanted), true);
 
   /* play: say what to do for the current note */
   function prompt() {
@@ -177,12 +187,10 @@ export function lesson({ title, steps }, id) {
     react('breath', 0);
     good('Steady. Lovely.');
   }
-  function heardPitch(pitch) {
-    if (step.type !== 'hold' || pitch === null || done) return;
-    const off = pitch - step.note;
-    if (Math.abs(off) > 0.3 && Math.abs(off) < 1)
-      say(off < 0 ? 'Sagging: a little more air' : 'Pushing: a little less air', true);
-    else if (Math.abs(off) <= 0.3) say('Keep going');
+  function heardPitch(off) {
+    if (step.type !== 'hold' || off === null || done || input.heard !== step.note) return;
+    if (Math.abs(off) > 0.3) say(off < 0 ? 'Sagging: a little more air' : 'Pushing: a little less air', true);
+    else say('Keep going');
   }
 
   function touchBody() {

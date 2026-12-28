@@ -26,8 +26,9 @@ Then open <http://localhost:8000>. The microphone needs `localhost` or HTTPS.
 | `fingering.js`, `hands.js`                         | Every fingering, in holes and in words, and moving fingers      |
 | `ocarina.js`, `gl.js`, `shape.js`                  | The 3D ocarina, a small WebGL renderer and the ocarina's shape  |
 | `audio.js`                                         | Sound                                                           |
-| `ear.js`, `pitch.js`, `capture.js`                 | The microphone, and turning sound into notes                    |
-| `tuner.js`, `tuning.js`                            | Tuning to the player's own ocarina, note by note                |
+| `ear.js`, `pitch.js`, `capture.js`                 | The microphone, and splitting what it hears into tones          |
+| `tuning.js`, `tuner.js`                            | Learning how the player's own ocarina sounds                    |
+| `follow.js`                                        | Following a player through a tune, mistakes and all             |
 | `store.js`, `ui.js`                                | Progress, saved in the browser, and page helpers                |
 
 `sw.js` keeps a copy of the site so that it opens at once and works offline. If you add a file, add it there and to the preload list in `index.html`.

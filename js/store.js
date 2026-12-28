@@ -16,8 +16,8 @@ export const saved = {
   moves: {}, // "79>81": [times tried, times missed]
   tunes: [], // the player's own songs
   draft: null, // a tune that isn't finished
-  tuning: null, // semitones from a C ocarina to the player's own
-  pitches: {}, // note: the pitch it sounds on the player's own
+  key: null, // semitones from a C ocarina to the player's own
+  sounds: {}, // note: the pitch it sounds on the player's own
   ...read(),
 };
 

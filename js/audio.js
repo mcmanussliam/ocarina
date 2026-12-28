@@ -1,5 +1,8 @@
 /* Sound out: a soft ocarina voice, a plucked backing and a click. Every sound can be stopped early. */
-import { saved } from './store.js';
+import { tuning } from './tuning.js';
+
+/* Turned off while the microphone is listening. */
+export const speaker = { chimes: true };
 
 let context, out, room, hiss;
 
@@ -32,12 +35,22 @@ export function audio() {
 }
 export const now = () => context?.currentTime ?? 0;
 
+/* Is the site making a sound, or has it only just stopped? */
+let playing = 0,
+  stopped = -1;
+export const sounding = () => playing > 0 || now() - stopped < 0.3;
+
 /* Joins sources to one fading volume, and gives back how to end them. */
 function voice(sources, volume, start) {
   volume.connect(out);
   volume.connect(room);
   sources.forEach((source) => source.start(start));
-  sources[0].onended = () => volume.disconnect();
+  playing++;
+  sources[0].onended = () => {
+    volume.disconnect();
+    playing--;
+    stopped = now();
+  };
   const end = (time, fade = 0.025) => {
     volume.gain.cancelScheduledValues(time);
     volume.gain.setTargetAtTime(0, time, fade);
@@ -51,7 +64,7 @@ function voice(sources, volume, start) {
 export function blow(note, { at = 0, length, volume = 0.3 } = {}) {
   audio();
   const start = Math.max(at, now()),
-    hz = frequency(note + (saved.tuning ?? 0));
+    hz = frequency(note + tuning());
   const loudness = new GainNode(context, { gain: 0 });
   loudness.gain.setValueAtTime(0, start);
   loudness.gain.linearRampToValueAtTime(volume, start + 0.035);
@@ -93,8 +106,8 @@ export function blow(note, { at = 0, length, volume = 0.3 } = {}) {
 export function pluck(note, { at = 0, volume = 0.1 } = {}) {
   audio();
   const start = Math.max(at, now()),
-    tuning = saved.tuning ?? 0;
-  const hz = frequency(note + tuning - 12 * Math.round(tuning / 12));
+    shift = tuning();
+  const hz = frequency(note + shift - 12 * Math.round(shift / 12));
   const loudness = new GainNode(context, { gain: 0 });
   loudness.gain.setValueAtTime(0, start);
   loudness.gain.linearRampToValueAtTime(volume, start + 0.006);
@@ -113,12 +126,13 @@ export function pluck(note, { at = 0, volume = 0.1 } = {}) {
   return sound;
 }
 
+/* Higher than any ocarina, so the microphone can tell them apart. */
 export function click(at, strong) {
   audio();
   const loudness = new GainNode(context, { gain: 0 });
   loudness.gain.setValueAtTime(strong ? 0.16 : 0.1, at);
   loudness.gain.exponentialRampToValueAtTime(0.0005, at + 0.045);
-  const tick = new OscillatorNode(context, { frequency: strong ? 2100 : 1500 });
+  const tick = new OscillatorNode(context, { frequency: strong ? 5600 : 4600 });
   tick.connect(loudness).connect(out);
   tick.start(at);
   tick.stop(at + 0.06);
@@ -126,6 +140,7 @@ export function click(at, strong) {
 }
 
 export const chime = (notes = [84, 88, 91]) => {
+  if (!speaker.chimes) return;
   audio();
   notes.forEach((note, i) => pluck(note, { at: now() + i * 0.09, volume: 0.12 }));
 };

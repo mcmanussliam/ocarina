@@ -1,66 +1,102 @@
-/* How the player's own ocarina sounds. Every ocarina strays from note to note, and so does every player's
-   breath, so each note can be tuned on its own. The ones between are worked out from their neighbours. */
+/* What the player's own ocarina sounds like. Every ocarina is a little different, and breath bends an
+   ocarina a long way: low notes go sharp when blown too hard, and high ones flat when blown too gently.
+   So this learns the pitch each note really comes out at, and allows more until it knows. */
 import { HIGHEST, LOWEST } from './fingering.js';
+import { middle } from './pitch.js';
 import { save, saved } from './store.js';
 
-const FIRST = LOWEST - 7,
-  LAST = HIGHEST + 7;
-let pitches; // the pitch each note should sound at, from FIRST to LAST
+let guess = 0; // the key, until something has been learned
 
-/* The nearest tuned notes at or below and at or above a note. */
-function neighbours(note, except) {
-  const tuned = Object.keys(saved.pitches)
-    .map(Number)
-    .filter((other) => other !== except);
-  return [tuned.findLast((other) => other <= note), tuned.find((other) => other >= note)];
+/* Semitones from a C ocarina of the usual size. */
+const key = () => saved.key ?? guess;
+/* The key that explains a pitch this far from the note. Near a C ocarina of any size, it's that, and the
+   breath makes up the rest. */
+export function keyFrom(shift) {
+  const octaves = 12 * Math.round(shift / 12);
+  return Math.abs(shift - octaves) < 1.4 ? octaves : shift;
 }
-function estimate(note, except) {
-  const [below, above] = neighbours(note, except),
-    off = (tuned) => saved.pitches[tuned] - tuned;
-  if (below === undefined && above === undefined) return note + (saved.tuning ?? 0);
-  if (below === undefined || above === undefined || below === above) return note + off(below ?? above);
-  return note + off(below) + ((off(above) - off(below)) * (note - below)) / (above - below);
-}
-function update() {
-  pitches = Array.from({ length: LAST - FIRST + 1 }, (_, i) => estimate(FIRST + i));
-}
-update();
+export const guessKey = (semitones) => (guess = semitones);
 
-/* A pitch as a note, with a fraction: 79.5 is halfway between this ocarina's G and G sharp. */
-export function noteOf(pitch) {
-  const i = pitches.findLastIndex((p) => p <= pitch);
-  if (i < 0) return FIRST - (pitches[0] - pitch);
-  if (i === pitches.length - 1) return LAST + pitch - pitches[i];
-  return FIRST + i + (pitch - pitches[i]) / (pitches[i + 1] - pitches[i]);
-}
+const learned = () => Object.keys(saved.sounds).map(Number);
+const off = (note) => saved.sounds[note] - note - key();
+/* How many notes have been learned. */
+export const known = () => learned().length;
+/* Is that enough that there's no need to tune? */
+export const tuned = () => known() > 3;
+/* Semitones from a perfectly tuned C ocarina to this one. */
+export const tuning = () => key() + (tuned() ? middle(learned().map(off)) : 0);
 
-/* How far a pitch is from where this note should be, going by the other notes, in semitones. */
-export const distance = (note, pitch) => pitch - estimate(note, note);
-
-/* Could this pitch be this note? It should be near where the others put it, and between them. */
-export function plausible(note, pitch) {
-  const [below, above] = [neighbours(note - 1, note)[0], neighbours(note + 1, note)[1]];
-  if (below === undefined && above === undefined) return true;
-  if (below !== undefined && pitch < saved.pitches[below] + 0.4 * (note - below)) return false;
-  if (above !== undefined && pitch > saved.pitches[above] - 0.4 * (above - note)) return false;
-  return Math.abs(distance(note, pitch)) < 0.8;
+/* The learned notes on either side of one, or the note itself twice. */
+const beside = (note) => [
+  learned().findLast((other) => other <= note),
+  learned().find((other) => other >= note),
+];
+/* The pitch to expect for a note. Learned notes say something about the ones near them, too. */
+export function expected(note) {
+  const [below, above] = beside(note);
+  if (below === undefined && above === undefined) return note + key();
+  if (below === undefined || above === undefined) {
+    const nearby = below ?? above;
+    return note + key() + off(nearby) * (tuned() ? 1 : Math.exp(-Math.abs(note - nearby) / 4));
+  }
+  const between = below === above ? 0 : (note - below) / (above - below);
+  return note + key() + off(below) + (off(above) - off(below)) * between;
 }
 
-export function tune(note, pitch) {
-  saved.pitches[note] = Math.round(pitch * 100) / 100;
-  const offsets = Object.entries(saved.pitches)
-    .map(([n, p]) => p - n)
-    .sort((a, b) => a - b);
-  saved.tuning = Math.round(offsets[offsets.length >> 1] * 100) / 100;
-  update();
+/* The note a pitch is nearest to, when there's nothing else to go by. */
+export function nearest(pitch) {
+  let best = LOWEST - 5;
+  for (let note = best; note <= HIGHEST + 5; note++)
+    if (Math.abs(pitch - expected(note)) < Math.abs(pitch - expected(best))) best = note;
+  return best;
+}
+
+/* Could this pitch be this note? `before` is the note played before it, and the pitch that had. */
+export function fits(pitch, note, before) {
+  const away = pitch - expected(note);
+  if (before?.note === note && note in saved.sounds && Math.abs(pitch - before.pitch) > 0.6) return false;
+  if (before && before.note !== note) {
+    /* it has to move the right way, and end up nearer to this note than to the last */
+    const moved = pitch - before.pitch,
+      step = note - before.note;
+    if (moved * step <= 0 || Math.abs(moved) < Math.min(0.45, Math.abs(away))) return false;
+  }
+  /* once the notes around it are known, there's little doubt */
+  if (!beside(note).includes(undefined))
+    return Math.abs(away) < 0.35 || (Math.abs(away) < 0.8 && nearest(pitch) === note);
+  /* until then, the right step counts, even if the breath has drifted */
+  if (
+    before &&
+    before.note !== note &&
+    Math.abs(pitch - before.pitch - note + before.note) < 0.4 &&
+    Math.abs(away) < 1.4
+  )
+    return true;
+  return away > (note >= 84 ? -1.3 : -0.8) && away < (note < 76 ? 1.2 : 0.8);
+}
+
+const agrees = (note, pitch) => (other) =>
+  other === note || (pitch - saved.sounds[other]) / (note - other) > 0.35;
+/* Remember how a note came out, blending it with the times before. `sure` replaces them, and forgets any
+   other note that can't also be right. */
+export function learn(note, pitch, sure = false) {
+  const others = learned();
+  if (sure) for (const other of others) if (!agrees(note, pitch)(other)) delete saved.sounds[other];
+  if (!learned().every(agrees(note, pitch))) return;
+  saved.key ??= guess;
+  const old = saved.sounds[note];
+  saved.sounds[note] = sure || old === undefined ? pitch : old + 0.3 * (pitch - old);
   save();
 }
 export function forget() {
-  saved.pitches = {};
-  saved.tuning = null;
-  update();
+  saved.sounds = {};
+  saved.key = null;
+  guess = 0;
   save();
 }
-
-/* Cents a tuned note is above or below the ocarina's overall tuning. */
-export const cents = (note) => Math.round((saved.pitches[note] - note - saved.tuning) * 100);
+/* Start again from these notes. `usual` is how far they are from a C ocarina, in semitones. */
+export function retune(notes, pitches, usual) {
+  forget();
+  guessKey(keyFrom(usual));
+  notes.forEach((note, i) => learn(note, pitches[i], true));
+}

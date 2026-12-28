@@ -100,6 +100,10 @@ export function change(from, to) {
   return { lift, add, moving: [...lift, ...add], text: capital(text) };
 }
 
+/* What to say about a wrong note. */
+export const correct = (heard, wanted) =>
+  `That’s ${fullName(heard)}. ${fingering(heard) ? change(heard, wanted).text : shape(wanted)}`;
+
 /* A small flat drawing of a fingering, for charts: x, y and radius of each hole. */
 const DRAWING = {
   L4: [60, 114, 15],

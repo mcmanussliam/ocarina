@@ -2,14 +2,27 @@
 import { audio, blow, chime, now, pluck } from './audio.js';
 import { chords, clicks } from './backing.js';
 import { Input, ear } from './ear.js';
-import { capital, change, fingering, fingers, fullName, noteFor, noteName, shape } from './fingering.js';
+import {
+  capital,
+  change,
+  correct,
+  fingering,
+  fingers,
+  fullName,
+  noteFor,
+  noteName,
+  shape,
+} from './fingering.js';
+import { findKey, place } from './follow.js';
 import { Hands } from './hands.js';
 import { arrange } from './notation.js';
 import { cover, covered, react, setSlot, show, want } from './ocarina.js';
 import { createRibbon } from './ribbon.js';
 import { nextStep, step } from './songs.js';
+import { middle } from './pitch.js';
 import { recordMove, save, saved } from './store.js';
 import { swipe } from './swipe.js';
+import { expected, forget, guessKey, keyFrom, known, nearest, tuned, tuning } from './tuning.js';
 import { $, $$, dialog, element, escape, toast } from './ui.js';
 
 const LEARN = 0,
@@ -32,10 +45,16 @@ export function player(song) {
     peeks = 0,
     swiping = false;
   let run = null; // set while something is keeping time
-  let recent = [],
-    wrongSince = 0,
-    stuck = 0,
-    drifting = 0; // what the microphone has heard
+  let played = [], // the pitches of the last few tones heard
+    lastWrong = null, // the last tone, if it was wrong
+    doubted = null, // the pitch of the last wrong tone at this note
+    times = 0, // how many times it's been played
+    skipped = null, // a note they went past
+    lastEnded = 0,
+    sinceRest = 0, // how many tones there have been since they last stopped
+    asked = 0; // when it last said that it can't hear
+  let wrong = [], // what was heard instead of each note
+    pitches = {}; // how each note came out
   let speed = saved.speeds[song.id] ?? 1;
 
   const link = (action, text, kind = 'link') =>
@@ -53,9 +72,11 @@ export function player(song) {
   const button = (action) => $(`[data-do=${action}]`, el),
     map = $('.map', el);
   let ribbon;
-  const hands = new Hands(played);
+  const hands = new Hands(touched);
   const input = new Input({
-    start: heardNote,
+    start() {},
+    stop: toneEnded,
+    judge: heardTone,
     hear: heardPitch,
     expect: () => notes[Math.min(at, end - 1)].note,
   });
@@ -149,6 +170,11 @@ export function player(song) {
     }
   }
   /* Begin again, from where the player last started. */
+  function forgetTones() {
+    played = [];
+    lastWrong = doubted = skipped = null;
+    input.clear();
+  }
   function restart() {
     dragging.stop();
     swiping = false;
@@ -156,6 +182,9 @@ export function player(song) {
     at = entry;
     results = [];
     slips.fill(0);
+    wrong = [];
+    pitches = {};
+    forgetTones();
     rounds = peeks = 0;
     peeked = false;
     if (mode === MEMORY) cover([]);
@@ -167,9 +196,10 @@ export function player(song) {
 
   function advance() {
     if (before() !== null) recordMove(before(), notes[at].note, !slips[at]);
-    results[at++] = true;
+    results[at] = !slips[at];
+    at++;
     peeked = false;
-    stuck = wrongSince = 0;
+    doubted = null;
     if (at < range[1]) {
       react('lean', Math.sign(notes[at].note - notes[at - 1].note) / 2);
       pose();
@@ -198,66 +228,134 @@ export function player(song) {
     else
       say(
         null,
-        note === before() ? `Still on ${noteName(note)}. ${to}` : `That’s ${fullName(note)}. ${to}`,
+        note === before() ? `Still on ${noteName(note)}. ${to}` : correct(note, notes[at].note),
         true,
       );
   }
 
-  function heardNote(note) {
-    if (run || mode === IN_TIME || !waiting()) return;
-    recent = [...recent.slice(-3), note];
-    if (note === notes[at].note) {
-      react('sound');
-      return advance();
+  /* ---- listening ---- */
+
+  /* A new tone, or one that has bent. In time, judge() decides if it's right. */
+  function heardTone(tone, bent) {
+    if (run || mode === IN_TIME || !waiting()) return nearest(tone.pitch);
+    played = [...played.slice(bent ? -5 : -4, bent ? -1 : undefined), tone.pitch];
+    if (!bent) sinceRest = tone.began - lastEnded > 0.4 ? 1 : sinceRest + 1;
+    let found = place(notes, {
+      played,
+      at,
+      before: input.before,
+      flowing: lastWrong && lastWrong.ended - lastWrong.began < 1 && tone.began - lastWrong.ended < 0.3,
+      skipped,
+      starts: sinceRest === 4 ? [phrases[phraseAt(at)][0], range[0]] : [],
+      end: range[1],
+    });
+    const other = !found && known() < 4 ? findKey(notes, played, at) : null;
+    if (other) {
+      rekey(other.shift);
+      found = [other.from, other.from + 5];
     }
-    /* If the last few notes fit a little further on, or back at the start of the phrase or tune, the
-       player has moved there. Notes they skipped count as slips. */
-    const fits = (from, count) =>
-      recent.length >= count &&
-      from + count <= range[1] &&
-      recent.slice(-count).every((n, i) => notes[from + i].note === n);
-    const ahead = [2, 3, 3, 3, 3, 3].map((count, i) => [at + 1 + i, count]);
-    const back = [phrases[phraseAt(at)][0], range[0]]
-      .filter((from) => from + 4 < at)
-      .map((from) => [from, 4]);
-    const found = [...ahead, ...back].find((place) => fits(...place));
-    if (!found) {
-      wrongSince = now();
-      return;
-    }
-    const [from, count] = found;
-    for (let i = at; i < from; i++) {
+    if (!found) return nearest(tone.pitch);
+    accept(tone, ...found);
+    return input.before.note;
+  }
+  /* It's an ocarina in another key, so those weren't mistakes. */
+  function rekey(shift) {
+    forget();
+    guessKey(keyFrom(shift));
+    slips.fill(0);
+    wrong = [];
+  }
+  /* These notes were right. Any that were passed over count as slips. */
+  function accept(tone, from, to) {
+    const certain = from === at && !lastWrong;
+    /* two notes the same may have run together, and that's no mistake */
+    const ranOn = from === at + 1 && !lastWrong && input.before?.note === notes[at].note;
+    if (ranOn) results[at] = true;
+    skipped = from === at + 1 && !ranOn ? at : null;
+    for (let i = ranOn ? from : at; i < from; i++) {
       results[i] = false;
-      slips[i]++;
+      if (!slips[i]++) wrong[i] = lastWrong ? nearest(lastWrong.pitch) : null;
     }
-    if (from < at) results.length = from;
-    entry = Math.min(entry, from);
-    for (let i = from; i < from + count; i++) results[i] = true;
-    at = from + count - 1;
-    recent = [];
+    /* a quick mistake, put right at once */
+    const was = lastWrong && nearest(lastWrong.pitch);
+    if (
+      from === at &&
+      was &&
+      was !== notes[at].note &&
+      Math.abs(lastWrong.pitch - tone.pitch) > 0.8 &&
+      !slips[at]++
+    )
+      wrong[at] = was;
+    if (from < at) {
+      results.length = from;
+      entry = Math.min(entry, from);
+    }
+    for (let i = from; i < to - 1; i++) results[i] = true;
+    at = to - 1;
+    lastWrong = doubted = null;
+    input.accept(tone, notes[at].note, certain);
+    react('sound');
     advance();
   }
-  function heardPitch(pitch) {
-    const target = notes[Math.min(at, end - 1)].note,
-      { heard } = input;
-    ribbon?.hear(pitch === null ? null : pitch - target);
-    if (pitch === null) drifting = 0;
-    if (pitch === null || run || mode === IN_TIME || !waiting()) return;
-    /* a wrong note has to last a moment before it's worth mentioning */
-    if (wrongSince && now() - wrongSince > 0.28 && heard !== null && heard !== target) {
-      wrongSince = 0;
-      if (heard !== before()) wrongNote(heard);
+  /* A tone that doesn't fit, and has lasted long enough to be meant. */
+  function wrongTone(tone) {
+    const { note } = notes[at],
+      away = tone.pitch - expected(note),
+      octave = Math.abs(away) > 6 && keyFrom(away) % 12 === 0,
+      heard = nearest(tone.pitch);
+    tone.told = true;
+    if (input.before && Math.abs(tone.pitch - input.before.pitch) < 0.4) {
+      if (input.before.note !== note) say(null, `Still on ${noteName(input.before.note)}`, true);
+      return;
     }
-    const off = Math.abs(pitch - target);
-    drifting = off > 0.42 && off < 0.75 ? drifting + 1 : 0;
-    if (drifting === 16)
-      say(null, pitch < target ? 'Nearly: a little more air' : 'Nearly: a little less air', true);
-    if (heard === target && before() === target && ++stuck === 55) say(null, 'Tongue it again: “too”');
+    /* Twice the same means they're sure. Believe them, if it could be how their ocarina sounds. If it's also
+       how another note sounds, that takes three. */
+    times = doubted !== null && Math.abs(tone.pitch - doubted) < 0.4 ? times + 1 : 1;
+    const sure = times > 1;
+    if (sure && (saved.key === null || octave)) {
+      rekey(tone.pitch - note);
+      return accept(tone, at, at + 1);
+    }
+    if (sure && Math.abs(away) < 1.5 && (times > 2 || !(heard in saved.sounds)))
+      return accept(tone, at, at + 1);
+    doubted = tone.pitch;
+    wrong[at] = heard;
+    slip();
+    if (hidden()) return say(null, 'Not that one', true);
+    const breath = away < 0 ? 'blow harder' : 'blow more gently';
+    if (heard === note) say(null, `Nearly ${fullName(note)}: ${breath}`, true);
+    else if (saved.key === null)
+      say(null, `That sounds like ${fullName(heard)}. If your fingers are right, play it again.`, true);
+    else say(null, `${correct(heard, note)}${Math.abs(away) < 1.5 ? `, or ${breath}` : ''}`, true);
+  }
+  function heardPitch(_, tone) {
+    const { note } = notes[Math.min(at, end - 1)];
+    ribbon?.hear(tone && tone.pitch - expected(note));
+    if (run || mode === IN_TIME || !waiting()) return;
+    if (!tone) {
+      if (ear.on && now() - Math.max(ear.heard, asked) > 8) {
+        asked = now();
+        say(null, 'I can’t hear you. Try a little closer to the microphone.', true);
+      }
+      return;
+    }
+    const lasted = input.time - tone.began;
+    if (tone.note === undefined && !tone.told && lasted > 0.3) wrongTone(tone);
+    if (tone === input.before?.tone && tone.note === note && lasted > 0.8 + 60 / song.bpm && !tone.told) {
+      tone.told = true;
+      say(null, 'Tongue it again: “too”');
+    }
+  }
+  function toneEnded(note, source, time, tone) {
+    lastEnded = time;
+    if (tone.note !== undefined) (pitches[tone.note] ??= []).push(middle(tone.pitches));
+    else if (time - tone.began > 0.08 && Math.abs(tone.pitch - (input.before?.pitch ?? 0)) > 0.4)
+      lastWrong = tone;
   }
 
   /* ---- playing by touch ---- */
 
-  function played() {
+  function touched() {
     if (!ear.on) blow(notes[at].note, { length: Math.min(1.1, 0.25 + notes[at].length * 0.3), volume: 0.26 });
     react('sound');
     advance();
@@ -268,7 +366,7 @@ export function player(song) {
     if (run || mode === IN_TIME || (!hidden() && (ear.on || !hands.left.length))) return touchBody();
     if (hidden()) {
       cover(covered.has(hole) ? [...covered].filter((other) => other !== hole) : [...covered, hole]);
-      if (noteFor(covered) === notes[at].note && notes[at].note !== before()) played();
+      if (noteFor(covered) === notes[at].note && notes[at].note !== before()) touched();
       else pluck(64, { volume: 0.04 });
     } else if (!hands.tap(hole) && !swept) {
       slip();
@@ -282,13 +380,13 @@ export function player(song) {
     if (mode === IN_TIME) return start(false);
     if (hidden()) {
       const note = noteFor(covered);
-      if (note === notes[at].note) return played();
+      if (note === notes[at].note) return touched();
       if (!note) return;
       blow(note, { length: 0.3, volume: 0.2 });
       return wrongNote(note);
     }
     if (hands.left.length) hands.finish();
-    else played();
+    else touched();
   }
 
   /* ---- keeping time: hearing the tune, and playing along ---- */
@@ -337,6 +435,7 @@ export function player(song) {
       began: now() + 0.12,
       playing: [],
       held: notes.map(() => 0),
+      right: [], // the right notes heard, and their pitch
       joined: false,
       before: { at, results },
       frame: 0,
@@ -414,15 +513,22 @@ export function player(song) {
   function judge(beat, passed) {
     const { from, to, perSecond, held } = run,
       heardAt = beat - 0.1 * perSecond;
-    if (input.heard !== null && beat > run.first - 0.5) run.joined = true;
+    const { tone } = input.tones;
+    if (tone && beat > run.first - 0.5) run.joined = true;
     for (let i = Math.max(from, at - 3); i < Math.min(to, at + 2); i++) {
       const { note, time, length } = notes[i];
-      if (input.heard === note && heardAt >= time - 0.12 * perSecond && heardAt < time + length)
-        held[i] += passed;
+      if (tone && heardAt >= time - 0.12 * perSecond && heardAt < time + length) {
+        if (input.sounds(note, run.right[i - 1])) {
+          held[i] += passed;
+          run.right[i] = { note, pitch: tone.pitch, tone };
+        } else if (heardAt > time + length / 3)
+          wrong[i] = input.heard === notes[i - 1]?.note ? null : input.heard;
+      }
       if (results[i] !== undefined) continue;
       const late = ear.on ? time + length : time + 0.27 * perSecond;
       if (held[i] >= Math.min(0.28, (length / perSecond) * 0.38)) {
         results[i] = true;
+        if (run.right[i]?.tone === tone && tone) input.accept(tone, note);
         react('sound');
         update();
       } else if (heardAt > late && run.joined) {
@@ -522,8 +628,7 @@ export function player(song) {
   /* Carry on from a note. A loop moves to the phrase it's in. */
   function goTo(note) {
     swiping = peeked = false;
-    recent = [];
-    stuck = wrongSince = 0;
+    forgetTones();
     at = entry = note;
     if (looping) range = phrases[phraseAt(at)];
     if (mode === MEMORY) {
@@ -588,6 +693,32 @@ export function player(song) {
     if (level === MEMORY) progress[LEARN] = true;
   }
 
+  /* The notes that went wrong, worst first, and any that keep coming out flat or sharp. */
+  function report() {
+    const lines = [],
+      missed = notes.map((_, i) => i).filter((i) => slips[i] && wrong[i] !== undefined),
+      times = Map.groupBy(missed, (i) => `${notes[i].note} ${wrong[i]}`);
+    for (const group of [...times.values()].sort((a, b) => b.length - a.length)) {
+      const [{ note }, heard] = [notes[group[0]], wrong[group[0]]],
+        often = group.length > 1 ? `, ${group.length} times` : '';
+      if (lines.length === 3) break;
+      if (heard === null)
+        lines.push(`${capital(fullName(note))}: ${mode === IN_TIME ? 'late or missed' : 'missed'}${often}.`);
+      else if (heard !== note) lines.push(`${capital(fullName(note))}: I heard ${fullName(heard)}${often}.`);
+    }
+    /* a few cents is the ocarina; this much is the breath */
+    const bent = (way) =>
+      Object.keys(pitches)
+        .map(Number)
+        .filter((note) => way * (middle(pitches[note]) - note - tuning()) > 0.35)
+        .map(fullName)
+        .join(', ');
+    if (tuned()) {
+      if (bent(-1)) lines.push(`Flat: ${bent(-1)}. Blow a little harder.`);
+      if (bent(1)) lines.push(`Sharp: ${bent(1)}. Blow more gently.`);
+    }
+    return lines;
+  }
   function finish({ reached, unheard, part, line }) {
     reach(reached);
     save();
@@ -642,7 +773,7 @@ export function player(song) {
       choices.push([part ? 'Play that part again' : 'Play it again', again()], ['Done', leave()]);
     }
     const over = element(
-      `<div class="page full end"><div class="slot"></div><div><h1>${escape(song.title)}</h1><p role="status">${line}</p><div class="row"></div></div></div>`,
+      `<div class="page full end"><div class="slot"></div><div><h1>${escape(song.title)}</h1><p role="status">${[line, ...report()].join('<br>')}</p><div class="row"></div></div></div>`,
     );
     choices.forEach(([text, act], i) => {
       const choice = element(`<button class="link${i ? '' : ' go'}">${escape(text)}</button>`);

@@ -21,6 +21,7 @@ import { player, warmUp } from './player.js';
 import { PARTS, allSongs, findSong, nextStep, step } from './songs.js';
 import { hardMoves, saved } from './store.js';
 import { tuner } from './tuner.js';
+import { tuned } from './tuning.js';
 import { $, $$, element, escape, toast } from './ui.js';
 
 /* ---- the ocarina as an instrument ---- */
@@ -61,7 +62,6 @@ const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase
 
 function sections() {
   const practice = [
-    { path: 'tune', title: 'Tune it', about: 'Match every note to your ocarina' },
     { path: 'warm-up', title: 'Warm-up', about: 'The moves you find hardest' },
     { path: 'drill', title: 'Fingering drill', about: 'Eight notes, as fast as you can' },
   ];
@@ -91,7 +91,7 @@ function home() {
   const el = element(`<div class="page"><div class="slot"></div>
     <h1>Ocarina</h1><p>Learn the 12-hole ocarina.</p>
     <div class="row">${next ? `<a class="link go" href="#/${next}">${begun ? `Carry on with ${escape(step(next).title)}` : 'Start with how to hold it'}</a>` : ''}
-    <a class="link" href="#/add">${saved.draft && !saved.draft.id ? 'Carry on with your tune' : 'Add a tune'}</a></div>
+    <a class="link" href="#/add">${saved.draft && !saved.draft.id ? 'Carry on with your tune' : 'Add a tune'}</a>${tuned() ? '' : '<a class="link" href="#/tune">Tune to your ocarina</a>'}</div>
     <input type="search" placeholder="Find a song" aria-label="Find a song" autocomplete="off" />
     <div class="songs"></div>
     <footer class="row"><a class="link" href="https://mcmanussliam.com/">Liam McManus</a><a class="link" href="https://github.com/mcmanussliam/ocarina">Source</a></footer></div>`);
@@ -165,7 +165,7 @@ function free() {
   ).join('');
   const el = element(`<div class="page free"><div class="slot"></div>
     <p class="hint" role="status"></p><div class="needle" hidden><span></span><i></i></div>
-    <div class="row"><button class="link" data-listen></button><a class="link" href="#/tune">Tune to my ocarina</a></div>
+    <div class="row"><button class="link" data-listen></button><a class="link" href="#/tune">Tune to your ocarina</a></div>
     <h2>Fingerings</h2><p>White holes are covered. Sharps can vary by maker, so check the chart that came with yours.</p><div class="chart">${chart}</div></div>`);
   const letter = element('<div class="letter"></div>'),
     slot = $('.slot', el);
@@ -199,10 +199,10 @@ function free() {
       chime();
       toast(`That’s ${song.title}.`);
     },
-    hear(pitch) {
-      if (pitch === null || input.heard === null) return;
+    hear(away) {
+      if (away === null) return;
       /* follow the average, so the needle is easy to read */
-      const now = (pitch - input.heard) * 100;
+      const now = away * 100;
       off = Math.abs(now - off) > 40 ? now : off + (now - off) * 0.12;
       const cents = Math.round(off),
         side = cents > 0 ? 'sharp' : 'flat';
@@ -302,8 +302,8 @@ function microphoneChanged() {
 }
 ear.changed = () => {
   microphoneChanged();
-  if (ear.on && saved.tuning === null && !$('.tuner'))
-    toast('To hear you better, tune it to your ocarina first, under Practice.');
+  if (ear.on && !tuned() && location.hash !== '#/tune')
+    toast('I’ll catch more mistakes if you tune first. It’s five notes, under Play.');
   page.microphone?.();
 };
 

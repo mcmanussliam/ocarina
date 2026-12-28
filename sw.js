@@ -13,6 +13,7 @@ const FILES = [
   'js/capture.js',
   'js/ear.js',
   'js/fingering.js',
+  'js/follow.js',
   'js/gl.js',
   'js/hands.js',
   'js/import.js',

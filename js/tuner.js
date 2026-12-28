@@ -1,136 +1,100 @@
-/* Tuning to the player's own ocarina, one note at a time, so the site knows exactly how each one sounds. */
-import { audio, chime } from './audio.js';
+/* Tuning to the player's own ocarina, from five notes across its range. Songs teach the site the rest. */
+import { now } from './audio.js';
 import { Input, ear } from './ear.js';
-import { NOTES, capital, fingering, fullName, isNatural, noteName, shape } from './fingering.js';
+import { fingering, fullName, noteName, shape } from './fingering.js';
 import { cover, covered, react, show } from './ocarina.js';
-import { saved } from './store.js';
-import { cents, forget, noteOf, plausible, tune } from './tuning.js';
+import { middle } from './pitch.js';
+import { retune } from './tuning.js';
 import { $, $$, element } from './ui.js';
 
-/* G finds the key. Then out from there, so each new note has a tuned one beside it, and sharps last. */
-const NATURAL = NOTES.filter(isNatural);
-const ORDER = [
-  ...NATURAL.filter((note) => note >= 79),
-  ...NATURAL.filter((note) => note < 79).reverse(),
-  ...NOTES.filter((note) => !isNatural(note)),
-];
-const middle = (numbers) => numbers.toSorted((a, b) => a - b)[numbers.length >> 1];
-const signed = (number) => (number > 0 ? `+${number}` : number < 0 ? `−${-number}` : '0');
+const NOTES = [72, 76, 79, 84, 86];
+const HOLD = 0.7; // seconds
 
 export function tuner() {
-  let current; // the note to play, or undefined once they're all done
-  let heard = []; // its pitch so far, about 90 readings a second
-  let last = null; // the note just tuned, which has to stop before the next can start
+  let pitches = [], // how each note came out
+    at = 0; // the one to play now
+  let used = null, // the last tone taken, which has to end before the next counts
+    again = false; // checking a note that didn't fit with the rest
 
-  const el = element(`<div class="page tuner"><div class="slot"></div>
-    <h1></h1><p class="fingers"></p><div class="meter"><i></i></div><p class="say" role="status"></p>
-    <div class="row"><button class="link go" data-listen></button><button class="link" data-do="skip">Skip</button><button class="link" data-do="forget">Start again</button><a class="link" href="#/play">Done</a></div>
-    <h2>Your notes</h2><p class="summary"></p>
-    <div class="notes">${NOTES.map((note) => `<button data-note="${note}"><b>${noteName(note)}</b><span></span></button>`).join('')}</div></div>`);
+  const el = element(`<div class="page full"><div class="slot"></div><div><div class="text">
+    <div class="letters">${NOTES.map((note) => `<i>${noteName(note)}</i>`).join('')}</div>
+    <h1></h1><p class="fingers"></p><div class="meter"><i></i></div><p class="say" role="status"></p></div>
+    <div class="row"><button class="link go" data-listen></button><a class="link" href="#/play">Not now</a></div></div></div>`);
   const say = (text) => ($('.say', el).textContent = text);
+  const meter = (part) => ($('.meter i', el).style.width = `${100 * Math.min(1, part)}%`);
 
-  function update() {
-    const tuned = Object.keys(saved.pitches).length;
-    $('h1', el).textContent = current ? `Play ${fullName(current)} and hold it` : 'Every note is tuned';
-    $('.fingers', el).textContent = current
-      ? `${shape(current)}. Blow the way you normally do.`
-      : 'Tap a note to tune it again.';
-    $('[data-do=skip]', el).hidden = !current;
-    $('[data-do=forget]', el).hidden = saved.tuning === null;
-    const key = Math.round(saved.tuning),
-      off = Math.round((saved.tuning - key) * 100);
-    $('.summary', el).textContent = tuned
-      ? `In ${noteName(72 + key)}, ${off ? `${Math.abs(off)} cents ${off > 0 ? 'sharp' : 'flat'}` : 'in tune'} overall. ${tuned} of ${NOTES.length} notes tuned. Each number is how many cents that note strays from the rest.`
-      : 'Nothing tuned yet. Even the first few notes help, and the rest are worked out from them.';
-    $$('.notes button', el).forEach((button) => {
-      const note = Number(button.dataset.note),
-        done = note in saved.pitches;
-      button.classList.toggle('current', note === current);
-      button.lastElementChild.textContent = done ? signed(cents(note)) : '–';
-      button.ariaLabel = `${capital(fullName(note))}, ${done ? `${cents(note)} cents` : 'not tuned'}`;
-    });
-    $('.meter i', el).style.width = `${Math.min(100, heard.length / 0.9)}%`;
+  function prompt() {
+    const note = NOTES[at],
+      before = covered,
+      holes = fingering(note);
+    cover(
+      holes,
+      holes.filter((hole) => !before.has(hole)),
+    );
+    $('h1', el).textContent = `Hold ${fullName(note)}`;
+    $('.fingers', el).textContent = shape(note);
+    $$('.letters i', el).forEach(
+      (letter, i) => (letter.className = i === at ? 'current' : pitches[i] ? 'played' : ''),
+    );
+    meter(0);
   }
-  function choose(note) {
-    const before = covered;
-    current = note;
-    heard = [];
-    if (note)
-      cover(
-        fingering(note),
-        fingering(note).filter((hole) => !before.has(hole)),
-      );
-    say(ear.on || !note ? '' : 'Press Listen to begin.');
-    update();
-  }
-  const next = () => choose(ORDER.find((note) => !(note in saved.pitches)));
-
-  function hear(_, pitch) {
-    if (!current) return;
-    if (last !== null) {
-      if (pitch !== null && Math.abs(pitch - saved.pitches[last]) < 0.5) return;
-      last = null;
+  function hear(_, tone) {
+    if (at === null || !ear.on) return;
+    if (!tone) {
+      meter(0);
+      if (now() - ear.heard > 5) say('I can’t hear you. Try closer to the microphone.');
+      return;
     }
-    if (pitch === null) heard.splice(-2);
-    else {
-      if (heard.length && Math.abs(pitch - heard.at(-1)) > 0.35) heard = [];
-      heard.push(pitch);
-    }
-    $('.meter i', el).style.width = `${Math.min(100, heard.length / 0.9)}%`;
-    /* skip the start of the note, while the breath settles */
-    const steady = heard.slice(30);
-    if (steady.length === 10 && !plausible(current, middle(steady))) {
-      const sounds = Math.round(noteOf(middle(steady)));
-      heard = [];
-      return say(
-        sounds === current
-          ? 'That’s too close to the note beside it. Check your fingers.'
-          : `That sounds like ${fullName(sounds)}, not ${fullName(current)}. Check your fingers.`,
-      );
-    }
-    if (steady.length < 60) return;
-    if (Math.max(...steady) - Math.min(...steady) > 0.6) {
-      heard = [];
-      return say('Hold it a little steadier.');
-    }
-    tune(current, middle(steady));
-    last = current;
+    if (tone === used) return;
+    const held = input.time - tone.began;
+    meter(held / HOLD);
+    if (held < HOLD) return;
+    used = tone;
+    pitches[at] = middle(tone.pitches.slice(tone.pitches.length >> 2));
     react('good');
     next();
-    chime(current ? [84] : [79, 84, 88, 91]);
-    if (current) say(`Got ${fullName(last)}.`);
-    else react('pop');
+  }
+  /* Breath bends a note by up to a semitone or so. If one is further out than that from the rest, it was
+     probably the wrong fingering, so ask for it once more. */
+  function next() {
+    say('');
+    at = NOTES.findIndex((_, i) => !pitches[i]);
+    if (at >= 0) return prompt();
+    const usual = middle(pitches.map((pitch, i) => pitch - NOTES[i]));
+    const odd = pitches.findIndex((pitch, i) => Math.abs(pitch - NOTES[i] - usual) > 1.4);
+    if (odd >= 0 && !again) {
+      again = true;
+      at = odd;
+      prompt();
+      return say(`That sounded more like ${fullName(Math.round(pitches[odd] - usual))}. Once more?`);
+    }
+    retune(NOTES, pitches, usual);
+    finish();
+  }
+  function finish() {
+    at = null;
+    cover([]);
+    react('pop');
+    $('h1', el).textContent = 'Tuned';
+    $('.fingers', el).textContent = 'I’ll keep learning how your ocarina sounds as you play songs.';
+    $$('.letters i', el).forEach((letter) => (letter.className = 'played'));
+    $('.meter', el).hidden = true;
+    const done = $('a.link', el);
+    done.textContent = 'Done';
+    done.hash = '#/';
   }
   const input = new Input({ start() {}, hear });
 
-  el.addEventListener('click', ({ target }) => {
-    const button = target.closest('button');
-    if (!button) return;
-    audio();
-    if (button.dataset.note) {
-      last = null;
-      choose(Number(button.dataset.note));
-      scrollTo({ top: 0, behavior: 'smooth' });
-    }
-    if (button.dataset.do === 'skip') {
-      const rest = ORDER.filter((note) => note === current || !(note in saved.pitches));
-      choose(rest[rest.indexOf(current) + 1] ?? rest.find((note) => note !== current));
-    }
-    if (button.dataset.do === 'forget') {
-      forget();
-      last = null;
-      next();
-    }
-  });
   return {
     el,
     title: 'Tune to your ocarina',
     open() {
-      show({ tilt: 58, turn: 0, width: 0.86, y: 0.5 }, {});
+      show({ tilt: 64, turn: 0, width: 0.86, y: 0.53 }, {});
       cover([]);
-      next();
+      prompt();
+      say(ear.on ? '' : 'Press Listen, then blow the way you normally do.');
     },
-    microphone: () => choose(current),
+    microphone: () => at !== null && say(ear.on ? 'Listening' : 'Press Listen to carry on.'),
     close: () => input.close(),
   };
 }

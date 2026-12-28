@@ -1,13 +1,15 @@
-/* Runs on the audio thread: sends the last 2,048 microphone samples to the page, every 512. */
+/* Runs on the audio thread: sends about the last 43 ms from the microphone to the page, four times that
+   often. A slow microphone, such as a headset's, has fewer samples in that time. */
+const SIZE = sampleRate > 34000 ? 2048 : 1024;
 class Capture extends AudioWorkletProcessor {
-  samples = new Float32Array(2048);
+  samples = new Float32Array(SIZE);
   fresh = 0;
   process([[input]]) {
     if (!input) return true;
     this.samples.copyWithin(0, input.length);
-    this.samples.set(input, 2048 - input.length);
+    this.samples.set(input, SIZE - input.length);
     this.fresh += input.length;
-    if (this.fresh >= 512) {
+    if (this.fresh >= SIZE / 4) {
       this.fresh = 0;
       this.port.postMessage({ samples: this.samples, time: (currentFrame + input.length) / sampleRate });
     }

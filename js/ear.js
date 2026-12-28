@@ -1,52 +1,51 @@
 /* Listening: the microphone, and an Input that hears it and the on-screen ocarina alike. */
-import { audio, blow, now } from './audio.js';
+import { audio, blow, now, sounding, speaker } from './audio.js';
 import { LOWEST, HIGHEST } from './fingering.js';
 import { react } from './ocarina.js';
-import { NoteTracker, detect } from './pitch.js';
+import { ToneSplitter, detect, middle } from './pitch.js';
 import { saved } from './store.js';
-import { noteOf } from './tuning.js';
+import { expected, fits, guessKey, keyFrom, learn, nearest } from './tuning.js';
 import { dialog } from './ui.js';
 
-export const ear = { on: false, changed() {} };
+/* heard is when it last heard a clear tone. */
+export const ear = { on: false, heard: 0, changed() {} };
 const listeners = new Set();
-let stream, source, capture;
-let deafUntil = 0;
+let stream, context;
 
 const session = (type) => {
   if (navigator.audioSession) navigator.audioSession.type = type;
 };
 
 async function start() {
+  audio();
   session('play-and-record');
-  /* the clean-up meant for speech gets in the way of music */
+  /* the clean-up meant for speech treats a held note as noise, and removes it */
   stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
-  const context = audio();
+  /* Turning the microphone on can change the speed the hardware runs at, which would put every pitch out.
+     A context made now has the right one. */
+  context = new AudioContext();
+  context.resume();
   await context.audioWorklet.addModule('js/capture.js');
-  source = context.createMediaStreamSource(stream);
-  capture = new AudioWorkletNode(context, 'capture');
+  const capture = new AudioWorkletNode(context, 'capture');
+  let ahead = Infinity;
   capture.port.onmessage = ({ data: { samples, time } }) => {
-    const heard = time < deafUntil ? { note: null, loudness: 0 } : detect(samples, context.sampleRate);
-    for (const listen of listeners) listen(heard, time);
+    if (!stream) return;
+    /* from the microphone's clock to the site's */
+    ahead = Math.min(ahead, now() - time);
+    const heard = sounding() ? { pitch: null, loudness: 0 } : detect(samples, context.sampleRate);
+    if (heard.pitch !== null) ear.heard = now();
+    for (const listen of listeners) listen(heard, time + ahead);
   };
-  /* An ocarina sounds between these, so shut out breath on the microphone, hum and hiss. */
-  const filter = (type, frequency) => new BiquadFilterNode(context, { type, frequency, Q: -3 });
-  source
-    .connect(filter('highpass', 300))
-    .connect(filter('highpass', 300))
-    .connect(filter('lowpass', 3500))
-    .connect(capture)
-    .connect(context.destination);
+  context.createMediaStreamSource(stream).connect(capture).connect(context.destination);
 }
 function stop() {
   stream?.getTracks().forEach((track) => track.stop());
-  source?.disconnect();
-  capture?.disconnect();
-  if (capture) capture.port.onmessage = null;
-  stream = source = capture = null;
+  context?.close();
+  stream = context = null;
   session('playback');
-  for (const listen of listeners) listen({ note: null, loudness: 0 }, now());
+  for (const listen of listeners) listen({ pitch: null, loudness: 0 }, now() + 1);
 }
 
 export async function toggleMicrophone() {
@@ -57,6 +56,7 @@ export async function toggleMicrophone() {
     try {
       await start();
       ear.on = true;
+      ear.heard = now();
     } catch (error) {
       stop();
       const missing = !navigator.mediaDevices || error.name === 'NotFoundError';
@@ -64,70 +64,100 @@ export async function toggleMicrophone() {
         `<h2>The microphone isn’t available</h2><p>${missing ? 'I couldn’t find a microphone on this device. Plug one in, or use your phone.' : 'This browser is blocking it. Open the site settings from the address bar, allow the microphone, then try again.'}</p>`,
       );
     }
+  /* chimes would be heard as notes */
+  speaker.chimes = !ear.on;
   ear.changed();
 }
 
 /* Notes from the microphone or from press() and release(). Options, all but the first optional:
    start(note, source, time)   a note began; source is 'ear' or 'screen'
    stop(note, source, time)    and ended
-   hear(note, pitch)           the exact note fingered and the pitch it sounded, or nulls
-   expect()                    the note the player is going for */
+   hear(off, tone)             semitones from where the note should be, and the tone heard, or nulls
+   expect()                    the note the player is going for
+   judge(tone, bent)           decides which note a tone is, instead of this. It's asked again if the tone
+                               bends. It calls accept() if the note was right. */
 export class Input {
   constructor(options) {
     this.options = options;
-    this.tracker = new NoteTracker(
-      (note, time) => options.start(note, 'ear', time),
-      (note, time) => options.stop?.(note, 'ear', time),
-    );
+    this.note = null; // the note heard now
+    this.before = undefined; // the last right one, { note, pitch, tone }
     this.pressed = null;
     this.muted = false;
+    this.tones = new ToneSplitter(
+      (tone) => this.name(tone),
+      (tone) => this.finish(tone),
+    );
     this.listen = (heard, time) => {
-      const { loudness } = heard;
-      let note = this.muted || heard.note === null ? null : this.place(heard.note);
-      if (note < LOWEST - 7 || note > HIGHEST + 7) note = null;
-      if (this.muted) this.tracker.reset();
-      else this.tracker.push({ note, loudness }, time, options.expect?.());
-      if (note !== null && Math.round(note) === this.tracker.note) this.last = heard.note;
-      react('breath', note === null ? 0 : loudness);
-      options.hear?.(note, heard.note);
+      if (this.muted) return;
+      this.time = time;
+      this.tones.push(heard, time);
+      const { tone } = this.tones;
+      if (tone) {
+        if (this.before?.tone !== tone && Math.abs(tone.pitch - tone.named) > 0.2) this.name(tone, true);
+      }
+      react('breath', tone ? heard.loudness : 0);
+      options.hear?.(tone && this.note !== null ? tone.pitch - expected(this.note) : null, tone);
     };
     listeners.add(this.listen);
   }
+  /* Decide which note a tone is. */
+  name(tone, again = false) {
+    const { expect, judge, start } = this.options,
+      wanted = expect?.();
+    tone.named = tone.pitch;
+    if (saved.key === null && !this.lost) {
+      /* the size of the ocarina isn't known yet, so work out the octave from the first note */
+      const shift = tone.pitch - (wanted ?? Math.max(LOWEST, Math.min(HIGHEST, tone.pitch)));
+      if (wanted === undefined ? Math.abs(shift) > 1.4 : keyFrom(shift) % 12 === 0)
+        guessKey(12 * Math.round(shift / 12));
+      else this.lost = wanted !== undefined;
+    }
+    if (judge) return (this.note = judge(tone, again));
+    const right = wanted !== undefined && fits(tone.pitch, wanted, this.before),
+      note = right ? wanted : nearest(tone.pitch);
+    if (again && note === this.note) return;
+    this.note = note;
+    if (right || wanted === undefined) this.accept(tone, note, right);
+    start(note, 'ear', tone.began);
+  }
+  /* This tone was this note. If it was asked for, that says how the note sounds on this ocarina. */
+  accept(tone, note, sure = true) {
+    Object.assign(tone, { note, sure });
+    this.before = { note, pitch: tone.pitch, tone };
+  }
+  finish(tone) {
+    const { note } = this;
+    this.note = null;
+    /* its middle is a better guide than how it ended */
+    if (this.before?.tone === tone && tone.pitches.length > 8) this.before.pitch = middle(tone.pitches);
+    if (tone.sure && tone.ended - tone.began > 0.15) learn(tone.note, middle(tone.pitches.slice(5)));
+    this.options.stop?.(note, 'ear', tone.ended, tone);
+  }
+  /* Is this note sounding now? `before` is as for fits(). */
+  sounds(note, before) {
+    const { tone } = this.tones;
+    return tone !== null && fits(tone.pitch, note, before);
+  }
   get heard() {
-    return this.tracker.note;
+    return this.note;
   }
   get playing() {
-    return this.pressed ?? this.heard;
+    return this.pressed ?? this.note;
   }
-  /* From the pitch heard to the note fingered. Until the ocarina is tuned, work out which octave it
-     plays in, and only think again when a new note starts. */
-  place(pitch) {
-    if (saved.tuning !== null) return noteOf(pitch);
-    const sameNote = this.heard !== null && Math.abs(pitch - this.last) < 0.7;
-    if (!sameNote) {
-      const wanted = this.options.expect?.(),
-        note = pitch - 12 * (this.octave ?? 0);
-      const wholeOctaveOut =
-        Math.abs(note - wanted) > 6 && Math.abs(((((note - wanted) % 12) + 18) % 12) - 6) < 0.5;
-      if (wanted && (this.octave === undefined || wholeOctaveOut))
-        this.octave = Math.round((pitch - wanted) / 12);
-      else if (this.octave === undefined || note > HIGHEST + 0.6 || note < LOWEST - 0.6)
-        this.octave =
-          pitch > HIGHEST + 0.6
-            ? Math.ceil((pitch - HIGHEST - 0.6) / 12)
-            : Math.min(0, Math.floor((pitch - LOWEST + 0.6) / 12));
-    }
-    return pitch - 12 * this.octave;
+  /* Forget what was being played, to start somewhere new. */
+  clear() {
+    this.before = undefined;
   }
   mute(muted) {
     this.muted = muted;
-    this.tracker.reset();
+    this.note = null;
+    this.tones.reset();
+    this.clear();
   }
   press(note) {
     this.release();
     this.pressed = note;
     this.sound = blow(note);
-    deafUntil = now() + 0.25;
     this.options.start(note, 'screen', now());
   }
   release() {
