@@ -496,6 +496,16 @@ A2GF E3F | F6`,
     bpm: 108,
     tune: `d A d A | B d2`,
   },
+  {
+    id: 'pirate',
+    title: 'He’s a Pirate',
+    by: 'Klaus Badelt, 2003',
+    bpm: 132,
+    unit: 0.5,
+    chords: 'Dm Bb C Dm',
+    tune: `A, C D D D E F F | F G E E D C C D |
+A, C D D D E F F | F G E E D C D2`,
+  },
 ];
 
 /* The course, in order. Each step is an address on this site. */
@@ -585,6 +595,10 @@ const COURSE = [
       'song/requiem',
       'song/prelude',
     ],
+  },
+  {
+    name: 'Pop culture',
+    steps: ['song/pirate'],
   },
 ];
 
